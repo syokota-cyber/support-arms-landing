@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
-import { SRC, STILLS, TIMELINES, resolve } from './timeline.mjs';
+import { SRC, CUTS, STILLS, TIMELINES, resolve } from './timeline.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -31,22 +31,29 @@ const ff = (argv) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...argv], { st
 function extractScene(sc, fps) {
   if (!sc.src && sc.src !== 0) return 0;
   const dir = path.join(WORK, 'frames', sc.id);
-  const key = JSON.stringify({ src: sc.src, speed: sc.speed, clipDur: sc.clipDur, still: !!sc.still, fps });
+  const key = JSON.stringify({ v: 2, src: sc.src, speed: sc.speed, clipDur: sc.clipDur, still: !!sc.still, fps });
   const keyFile = path.join(dir, 'key.json');
   if (fs.existsSync(keyFile) && fs.readFileSync(keyFile, 'utf8') === key) {
     return fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).length;
   }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  const srcDur = sc.still ? 0.1 : sc.clipDur * sc.speed + 0.3;
+  // srcDur は元動画側の秒数。-t を入力側に付けないと出力側（速度変更後）の秒数になり、遅回しのシーンで素材が足りなくなる
+  let srcDur = sc.still ? 0.1 : sc.clipDur * sc.speed + 0.3;
+  // 元動画の次のカット点で止める（隣のカットの頭が混ざらないように）。足りない分は最終フレームで静止
+  const cut = CUTS.find((c) => c > sc.src + 0.2);
+  if (cut != null) srcDur = Math.min(srcDur, cut - 0.07 - sc.src);
   ff([
-    '-ss', String(sc.src), '-i', path.join(ROOT, SRC), '-t', srcDur.toFixed(3),
+    '-ss', String(sc.src), '-t', srcDur.toFixed(3), '-i', path.join(ROOT, SRC),
     '-vf', `setpts=(PTS-STARTPTS)/${sc.speed},fps=${fps},scale=1920:1080`,
     ...(sc.still ? ['-frames:v', '1'] : []),
     '-q:v', '2', '-start_number', '0', path.join(dir, '%05d.jpg'),
   ]);
   fs.writeFileSync(keyFile, key);
-  return fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).length;
+  const n = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).length;
+  const need = sc.still ? 1 : Math.ceil(sc.clipDur * fps);
+  if (n < need) console.warn(`  ! ${sc.id}: カット点まで ${n}フレーム（必要 ${need}）。末尾 ${((need - n) / fps).toFixed(2)}秒は最終フレームで静止`);
+  return n;
 }
 
 function extractStills() {
