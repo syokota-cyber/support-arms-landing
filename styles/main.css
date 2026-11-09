@@ -3416,6 +3416,11 @@ section {
   box-shadow: var(--shadow-lg);
 }
 
+/* 最新の解説動画は2列の上に全幅で置く（5本目を2列に足すと1本だけ余るため） */
+.video-card--featured {
+  grid-column: 1 / -1;
+}
+
 .video-card__wrapper {
   position: relative;
   width: 100%;
@@ -3626,6 +3631,30 @@ section {
   border-color: #c9a961;
   background: rgba(201, 169, 97, 0.12);
   color: var(--color-white);
+}
+
+.explainer__more {
+  margin: var(--space-4) 0 0;
+  text-align: right;
+  font-size: 0.875rem;
+}
+
+.explainer__more a {
+  color: var(--color-gray-200);
+  text-decoration: underline;
+  text-decoration-color: #c9a961;
+  text-underline-offset: 4px;
+  transition: color var(--transition-base);
+}
+
+.explainer__more a:hover,
+.explainer__more a:focus-visible {
+  color: var(--color-white);
+}
+
+.explainer__more span {
+  margin-left: 4px;
+  color: #c9a961;
 }
 
 @media (max-width: 768px) {
