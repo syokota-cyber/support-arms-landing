@@ -261,7 +261,7 @@ function hydrateForm() {
 
 const itemTitle = (it) => `${MOUNTS[it.mount].label} ${modelCode(it.mount, it.diameter)}`;
 const itemSpec = (it) => [
-  `ダクト ${DIAMETERS[it.diameter].label}`,
+  `ノズル ${DIAMETERS[it.diameter].label}`,
   it.hood !== 'none' ? HOODS[it.hood].label : 'フードなし',
   it.pole ? '支柱あり（別途見積）' : null,
 ].filter(Boolean).join('／');
@@ -317,7 +317,7 @@ function renderDraft() {
   $('adderMode').classList.toggle('is-editing', editing);
   $('addBtnLabel').textContent = editing ? '別の構成を追加' : 'カートに追加';
 
-  // 選んだダクト径での価格をカードに反映
+  // 選んだノズルサイズでの価格をカードに反映
   for (const key of Object.keys(MOUNTS)) {
     document.querySelector(`[data-mount-price="${key}"]`).textContent =
       `${modelCode(key, cfg.diameter)}　${yen(itemUnitPrice({ mount: key, diameter: cfg.diameter, hood: 'none' }))}`;
@@ -777,7 +777,7 @@ function renderReference(quoteNo) {
 
   const specRows = [
     ['型式', (m) => models(m)],
-    ['ダクトホースサイズ', (m) => diameters(m)],
+    ['ノズルサイズ', (m) => diameters(m)],
     ['全長', (m) => SPECS[m].length],
     ['可動範囲', (m) => SPECS[m].range],
     ['本体重量', (m) => `${SPECS[m].weight}（ダクトホースを除く）`],

@@ -66,7 +66,7 @@ export function calculateQuote(state) {
     unitsByMount[it.mount] += it.qty;
     lines.push(line(
       `サポートアーム ${MOUNTS[it.mount].label} ${code}`,
-      `ダクトホースサイズ ${dia.label}／導電性仕様`,
+      `ノズルサイズ ${dia.label}／導電性仕様`,
       it.qty, '台', ARM_PRICES[code],
     ));
     if (it.hood !== 'none') {

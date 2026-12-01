@@ -26,18 +26,18 @@ export const MOUNT_MEDIA = {
 };
 
 /*
- * ダクト径・フードの写真は parts_nozule.webp（ノズル一覧）と parts_edgejoint_up.webp から
+ * ノズルサイズ・フードの写真は parts_nozule.webp（ノズル一覧）と parts_edgejoint_up.webp から
  * 切り出したもの（assets/images/products/quote/）。並びは左から φ100・φ150・φ200、右端がオプションフード。
  */
 const Q = '/assets/images/products/quote';
 
 /**
- * ダクト径：3本を同じ倍率で並べた1枚の写真。zones は各管が写っている横位置（%）
+ * ノズルサイズ：3本を同じ倍率で並べた1枚の写真。zones は各管が写っている横位置（%）
  * 写真を差し替えたら zones も合わせて調整すること
  */
 export const DUCT_SIZES = {
   photo: `${Q}/duct_sizes.webp`,
-  alt: '左からφ100・φ150・φ200用のストレート管（同じ倍率で撮影）',
+  alt: '左からφ100・φ150・φ200のノズル（同じ倍率で撮影）',
   zones: { 100: [0, 27.3], 150: [27.3, 61.2], 200: [61.2, 100] },
 };
 
