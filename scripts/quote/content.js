@@ -10,15 +10,21 @@ const G = '/assets/images/products/parts_gallary';
 /** 取付タイプごとの写真・図面 */
 export const MOUNT_MEDIA = {
   wall: {
-    photo: `${G}/parts_whole.webp`,
-    photoAlt: '壁取付型サポートアームの全体（壁面ブラケットからアームが伸びる）',
+    // 製品紹介動画（220217_IWASHIRO_SupportArm_VP_KAMPAKE.mp4）の 0:17（全体）と 0:35（取付部）から切り出し
+    photo: '/assets/images/products/quote/mount_wall.webp?v=4',
+    photoAlt: '壁取付型の全体：壁の取付部からアームが伸び、ダクトホースを保持している',
+    detail: '/assets/images/products/quote/mount_wall_detail.webp',
+    detailAlt: '壁取付型の取付部（壁面に固定する旋回ベース）の拡大',
     drawing: '/assets/images/company/img_zumen_wall.png',
     drawingPdf: '/assets/images/company/21064_z00-1_200a_wall.pdf',
     catch: '壁面に固定。左右各90°の範囲でダクトを振れます',
   },
   ceiling: {
-    photo: `${G}/parts_with_duct_side.webp`,
-    photoAlt: '天井取付型サポートアームにダクトホースを装着した様子',
+    // 同動画の 2:05（全体）と 2:23（取付部）から切り出し
+    photo: '/assets/images/products/quote/mount_ceiling.webp?v=4',
+    photoAlt: '天井取付型の全体：天井の取付部からアームが下に伸び、ダクトホースを保持している',
+    detail: '/assets/images/products/quote/mount_ceiling_detail.webp',
+    detailAlt: '天井取付型の取付部（天井に固定するプレートと旋回部）の拡大',
     drawing: '/assets/images/company/img_zumen_ceiling.png',
     drawingPdf: '/assets/images/company/21064_z00-1_200a_ceiling.pdf',
     catch: '天井から吊り下げ。水平360°どの方向にも届きます',

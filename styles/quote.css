@@ -395,16 +395,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-mount__media {
   position: relative;
   display: block;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
   overflow: hidden;
   background: var(--q-steel);
 }
-@media (max-width: 639px) { .q-mount__media { aspect-ratio: 16 / 10; } }
 .q-mount__media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 35%;
+  object-position: 50% 50%;
   transition: transform 600ms var(--q-ease);
 }
 .q-mount__series {
@@ -420,6 +419,30 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
+}
+.q-mount__detail {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 44%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border: 3px solid var(--q-white);
+  border-radius: 10px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+.q-mount__detail img { width: 100%; height: 100%; object-fit: cover; }
+.q-mount:hover .q-mount__media .q-mount__detail img { transform: none; }
+.q-mount__detail span {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(11, 37, 64, 0.85);
+  color: var(--q-white);
+  font-size: 11px;
+  font-weight: 700;
 }
 .q-mount__check {
   position: absolute;
@@ -456,7 +479,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding-top: 10px;
   border-top: 1px dashed var(--q-line-soft);
 }
-.q-mount__price { font-family: var(--q-font-num); font-weight: 700; color: var(--q-navy); }
+.q-mount__model { font-family: var(--q-font-num); font-weight: 700; letter-spacing: 0.04em; color: var(--q-navy); }
 .q-mount__foot .q-link { position: relative; z-index: 1; }
 
 .q-mount:hover .q-mount__body { border-color: #9fb7cc; }
@@ -539,7 +562,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-hood:hover .q-hood__media img { transform: scale(1.05); }
 .q-hood__title { font-size: 13px; font-weight: 700; line-height: 1.4; }
 .q-hood__note { font-size: 11px; color: var(--q-muted); }
-.q-hood__price { margin-top: 2px; font-family: var(--q-font-num); font-size: 13px; font-weight: 700; color: var(--q-navy); }
+.q-hood__kind { margin-top: 2px; font-size: 11px; font-weight: 700; color: var(--q-primary); }
 .q-hood:hover .q-hood__body { border-color: #9fb7cc; }
 .q-hood > input:checked + .q-hood__body { border-color: var(--q-primary); box-shadow: 0 8px 20px rgba(0, 70, 127, 0.14); }
 .q-hood > input:focus-visible + .q-hood__body { box-shadow: var(--q-ring); }
@@ -651,13 +674,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-adder__mode.is-editing { background: #5eead4; color: var(--q-navy); font-weight: 700; }
 .q-adder__model { font-size: 17px; font-weight: 700; white-space: nowrap; }
 .q-adder__spec { font-size: 12px; color: #b9d0e6; }
-.q-adder__price { display: grid; justify-items: end; line-height: 1.3; }
-.q-adder__price span { font-size: 11px; color: #b9d0e6; }
-.q-adder__price strong { font-family: var(--q-font-num); font-size: 24px; }
 .q-adder__btn { grid-column: 1 / -1; white-space: nowrap; background: var(--q-white) !important; color: var(--q-primary) !important; }
 .q-adder__btn:hover { background: #eaf2fa !important; }
 @media (min-width: 768px) {
-  .q-adder { grid-template-columns: 1fr auto auto auto; }
+  .q-adder { grid-template-columns: 1fr auto auto; }
   .q-adder__config { grid-column: auto; }
   .q-adder__btn { grid-column: auto; }
 }
@@ -855,7 +875,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-zone__empty { font-size: 13px; color: var(--q-muted); }
 .q-zone__label { font-size: 11px; color: var(--q-muted); }
 .q-zone__name { font-size: 18px; color: var(--q-primary); }
-.q-zone__fee { font-family: var(--q-font-num); font-weight: 700; font-size: 14px; }
+.q-zone__fee { font-size: 13px; color: var(--q-sub); }
 
 /* ---------- Install choices ---------- */
 .q-choices { display: grid; gap: 12px; }
@@ -880,7 +900,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .q-choice__title { font-weight: 700; }
 .q-choice__desc { font-size: 13px; color: var(--q-sub); }
-.q-choice__price { margin-top: 4px; font-family: var(--q-font-num); font-size: 13px; font-weight: 700; color: var(--q-navy); }
 .q-choice:hover .q-choice__body { border-color: #9fb7cc; }
 .q-choice > input:checked + .q-choice__body { border-color: var(--q-primary); background: #f7fafd; box-shadow: 0 8px 20px rgba(0, 70, 127, 0.12); }
 .q-choice > input:checked + .q-choice__body .q-choice__icon { background: var(--q-primary); color: var(--q-white); }
@@ -978,6 +997,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-summary__grand dt { font-weight: 700; }
 .q-summary__grand dd { font-size: 28px; font-weight: 700; color: var(--q-primary); }
 .q-summary__pending { font-size: 12px; color: var(--q-accent); }
+.q-summary__price-error { font-size: 12px; color: var(--q-error); }
+/* 金額をサーバーで計算し直しているあいだは、前回の金額を薄く表示する */
+.q-summary.is-updating .q-summary__lines,
+.q-summary.is-updating .q-summary__totals,
+.q-cart__amount.is-updating { opacity: 0.45; transition: opacity 150ms; }
 .q-summary__errors { list-style: none; display: grid; gap: 4px; color: var(--q-error); font-size: 13px; }
 .q-summary__errors:empty { display: none; }
 .q-summary__errors li::before { content: '・'; }
@@ -1038,6 +1062,41 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-dialog__close { width: 36px; height: 36px; border: 0; border-radius: 8px; background: var(--q-bg); font-size: 22px; line-height: 1; cursor: pointer; }
 .q-dialog__img { width: 100%; max-height: calc(100vh - 180px); object-fit: contain; background: var(--q-white); }
 .q-dialog__foot { padding: 12px 18px; border-top: 1px solid var(--q-line-soft); text-align: right; }
+
+/* ---------- 見積書の発行（登録ダイアログ） ---------- */
+.q-issue { width: min(720px, calc(100vw - 24px)); }
+.q-issue form { display: flex; flex-direction: column; max-height: calc(100vh - 24px); }
+.q-issue__body {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px;
+  overflow-y: auto;
+}
+.q-issue__lead { font-size: 14px; color: var(--q-sub); }
+.q-pills--sm { gap: 8px; }
+.q-pills--sm .q-pill span { padding: 6px 14px; font-size: 13px; }
+.q-field.is-invalid .q-pill span { border-color: #fca5a5; }
+.q-issue__turnstile:empty { display: none; }
+.q-issue__errors { list-style: none; display: grid; gap: 4px; color: var(--q-error); font-size: 13px; }
+.q-issue__errors:empty { display: none; }
+.q-issue__errors li::before { content: '・'; }
+.q-issue__privacy { font-size: 12px; color: var(--q-muted); }
+.q-issue__foot { display: flex; justify-content: flex-end; gap: 10px; }
+.q-issue__foot .q-btn[disabled] { opacity: 0.6; cursor: wait; }
+/* ボット対策の隠し入力欄（画面外に置く。display:none だとボットに見抜かれやすい） */
+.q-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+.q-issued:empty { display: none; }
+.q-issued {
+  max-width: 210mm;
+  margin: 16px auto 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 500;
+}
 
 /* ---------- Footer ---------- */
 .q-footer {
@@ -1195,7 +1254,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media print {
   body { background: var(--q-white); }
   body > *:not(#documentView),
-  .q-toolbar { display: none !important; }
+  .q-toolbar,
+  .q-issued { display: none !important; }
   .q-paper-wrap { padding: 0; overflow: visible; }
   .q-doc {
     zoom: 1;
@@ -1239,7 +1299,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-ref__product { display: grid; grid-template-columns: 38mm 1fr; gap: 5mm; align-items: start; }
 .q-ref__photos { display: grid; gap: 2mm; }
 .q-ref__photos figure { margin: 0; }
-.q-ref__photos img { width: 100%; height: 34mm; object-fit: cover; object-position: 50% 35%; border-radius: 1.5mm; background: #eef1f5; }
+.q-ref__photos img { width: 100%; height: 26mm; object-fit: cover; object-position: 50% 50%; border-radius: 1.5mm; background: #eef1f5; }
 .q-ref__photos figcaption { font-size: 7.5pt; color: #555; text-align: center; margin-top: 0.5mm; }
 .q-ref__table { font-size: 8.5pt; }
 .q-ref__table th, .q-ref__table td { border: 1px solid #bbb; padding: 1.1mm 2mm; text-align: left; vertical-align: top; }

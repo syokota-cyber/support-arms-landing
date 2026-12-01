@@ -1,0 +1,4 @@
+{
+  "//": "Pages Functions とテスト（node --test）で ESM として読むため",
+  "type": "module"
+}

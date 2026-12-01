@@ -1,0 +1,36 @@
+/**
+ * 価格表の初期値（サーバー専用。functions/ 配下はブラウザに配信されない）
+ *
+ * 管理画面（/quote/admin/）から価格表を登録すると、以後は Cloudflare KV の値が使われ、
+ * このファイルは使われなくなる。KV が未設定・未登録のときだけの予備。
+ * 形は scripts/quote/price-table.js の説明を参照。金額は税抜・円、null は「別途お見積り」。
+ */
+export const DEFAULT_PRICES = {
+  provisional: true,
+  arms: { SAK100: 320000, SAK150: 320000, SAK200: 320000, SAT100: 350000, SAT150: 350000, SAT200: 350000 },
+  hoods: {
+    sus: { 100: 18000, 150: 22000, 200: 26000 },
+    alu: { 100: 14000, 150: 17000, 200: 20000 },
+  },
+  pole: null,
+  shipping: {
+    hokkaido: { base: 12000, perExtra: 6000 },
+    tohoku: { base: 8000, perExtra: 4000 },
+    kanto: { base: 5000, perExtra: 2500 },
+    shinetsu: { base: 7000, perExtra: 3500 },
+    hokuriku: { base: 7000, perExtra: 3500 },
+    chubu: { base: 7000, perExtra: 3500 },
+    kansai: { base: 8000, perExtra: 4000 },
+    chugoku: { base: 9000, perExtra: 4500 },
+    shikoku: { base: 9000, perExtra: 4500 },
+    kyushu: { base: 10000, perExtra: 5000 },
+    okinawa: { base: null, perExtra: null },
+  },
+  travel: {
+    hokkaido: 70000, tohoku: 50000, kanto: 20000, shinetsu: 40000, hokuriku: 40000, chubu: 40000,
+    kansai: 50000, chugoku: 70000, shikoku: 70000, kyushu: 70000, okinawa: null,
+  },
+  install: { wall: 25000, ceiling: 35000 },
+  paymentTerms: '別途協議',
+  invoiceRegNo: '',
+};

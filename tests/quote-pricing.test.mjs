@@ -2,32 +2,38 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calculateQuote, deliveryPeriods, timingLabel, validateForQuote,
+  calculateQuote, deliveryPeriods, timingLabel, validateForQuote, validateCart, validateCustomer,
   itemUnitPrice, zoneOf, makeQuoteNo, quoteExpiry, normalizeQty,
 } from '../scripts/quote/pricing.js';
-import { ARM_PRICES, HOODS, ZONES, INSTALL, PREFECTURES } from '../scripts/quote/master.js';
+import { ZONES, PREFECTURES } from '../scripts/quote/master.js';
+import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
+
+const calc = (state) => calculateQuote(state, P);
 
 const item = (o = {}) => ({ mount: 'wall', diameter: 150, hood: 'none', pole: false, qty: 1, ...o });
 
 test('全都道府県が配送エリアに対応している', () => {
   assert.equal(PREFECTURES.length, 47);
-  for (const [pref, zone] of PREFECTURES) assert.ok(ZONES[zone], `${pref} → ${zone}`);
+  for (const [pref, zone] of PREFECTURES) {
+    assert.ok(ZONES[zone], `${pref} → ${zone}`);
+    assert.ok(P.shipping[zone] && zone in P.travel, `${zone} の運賃・出張費が初期価格表にある`);
+  }
 });
 
 test('本体＋フードの単価', () => {
-  assert.equal(itemUnitPrice(item()), ARM_PRICES.SAK150);
-  assert.equal(itemUnitPrice(item({ mount: 'ceiling', diameter: 200, hood: 'sus' })),
-    ARM_PRICES.SAT200 + HOODS.sus.prices[200]);
+  assert.equal(itemUnitPrice(item(), P), P.arms.SAK150);
+  assert.equal(itemUnitPrice(item({ mount: 'ceiling', diameter: 200, hood: 'sus' }), P),
+    P.arms.SAT200 + P.hoods.sus[200]);
 });
 
 test('本体・フード・送料・消費税の合計', () => {
-  const q = calculateQuote({
+  const q = calc({
     items: [item({ qty: 3, hood: 'alu' })],
     delivery: { prefecture: '東京都', method: 'ship' },
     install: { mode: 'self' },
   });
-  const goods = (ARM_PRICES.SAK150 + HOODS.alu.prices[150]) * 3;
-  const ship = ZONES.kanto.base + ZONES.kanto.perExtra * 2;
+  const goods = (P.arms.SAK150 + P.hoods.alu[150]) * 3;
+  const ship = P.shipping.kanto.base + P.shipping.kanto.perExtra * 2;
   assert.equal(q.subtotal, goods + ship);
   assert.equal(q.tax, Math.floor((goods + ship) * 0.1));
   assert.equal(q.total, q.subtotal + q.tax);
@@ -36,43 +42,43 @@ test('本体・フード・送料・消費税の合計', () => {
 });
 
 test('工場引取りなら運賃の行は出ない', () => {
-  const q = calculateQuote({
+  const q = calc({
     items: [item()], delivery: { prefecture: '東京都', method: 'pickup' }, install: { mode: 'self' },
   });
   assert.ok(!q.lines.some((l) => l.name === '運賃'));
 });
 
 test('沖縄・離島・支柱・高所作業は別途見積で合計に含めない', () => {
-  const okinawa = calculateQuote({
+  const okinawa = calc({
     items: [item({ pole: true })], delivery: { prefecture: '沖縄県', method: 'ship' },
     install: { mode: 'request', highWork: true },
   });
   assert.equal(okinawa.hasPending, true);
-  assert.equal(okinawa.subtotal, ARM_PRICES.SAK150 + INSTALL.perUnit.wall);
+  assert.equal(okinawa.subtotal, P.arms.SAK150 + P.install.wall);
   for (const name of ['支柱（アンカー固定）', '運賃', '取付工事 出張費', '高所作業']) {
     assert.equal(okinawa.lines.find((l) => l.name === name).amount, null, name);
   }
 
-  const remote = calculateQuote({
+  const remote = calc({
     items: [item()], delivery: { prefecture: '東京都', method: 'ship', remote: true }, install: { mode: 'self' },
   });
   assert.equal(remote.lines.find((l) => l.name === '運賃').amount, null);
 });
 
 test('支柱は天井取付型には付かない', () => {
-  const q = calculateQuote({ items: [item({ mount: 'ceiling', pole: true })], delivery: {}, install: {} });
+  const q = calc({ items: [item({ mount: 'ceiling', pole: true })], delivery: {}, install: {} });
   assert.ok(!q.lines.some((l) => l.name.startsWith('支柱')));
 });
 
 test('取付工事は取付タイプ別の台数で計上する', () => {
-  const q = calculateQuote({
+  const q = calc({
     items: [item({ qty: 2 }), item({ mount: 'ceiling', diameter: 200, qty: 1 })],
     delivery: { prefecture: '大阪府', method: 'ship' },
     install: { mode: 'request' },
   });
-  assert.equal(q.lines.find((l) => l.name === '取付工事 出張費').amount, ZONES.kansai.travel);
-  assert.equal(q.lines.find((l) => l.name === '取付工事費（壁取付型）').amount, INSTALL.perUnit.wall * 2);
-  assert.equal(q.lines.find((l) => l.name === '取付工事費（天井取付型）').amount, INSTALL.perUnit.ceiling);
+  assert.equal(q.lines.find((l) => l.name === '取付工事 出張費').amount, P.travel.kansai);
+  assert.equal(q.lines.find((l) => l.name === '取付工事費（壁取付型）').amount, P.install.wall * 2);
+  assert.equal(q.lines.find((l) => l.name === '取付工事費（天井取付型）').amount, P.install.ceiling);
 });
 
 test('納品希望時期は標準納期（45日）以降から選べる', () => {
@@ -87,18 +93,24 @@ test('納品希望時期は標準納期（45日）以降から選べる', () => 
 
 test('入力チェック', () => {
   const errs = validateForQuote({ items: [], delivery: {}, customer: { email: 'x@' } });
-  assert.deepEqual(errs.map((e) => e.field), ['items', 'prefecture', 'company', 'name', 'email']);
-  assert.deepEqual(validateForQuote({
+  assert.deepEqual(errs.map((e) => e.field), ['items', 'prefecture', 'company', 'name', 'email', 'jobRole', 'purpose']);
+  const ok = {
     items: [item()], delivery: { prefecture: '北海道' },
-    customer: { company: 'A社', name: '山田', email: 'a@example.co.jp' },
-  }), []);
+    customer: { company: 'A社', name: '山田', email: 'a@example.co.jp', jobRole: '設備会社', purpose: '社内稟議用' },
+  };
+  assert.deepEqual(validateForQuote(ok), []);
+  assert.deepEqual(validateCart(ok), []);
+  // 選択肢にない値・URL・文字数超過ははじく
+  assert.deepEqual(validateCustomer({ ...ok.customer, jobRole: '社長' }).map((e) => e.field), ['jobRole']);
+  assert.deepEqual(validateCustomer({ ...ok.customer, remarks: '詳細は https://example.com' }).map((e) => e.field), ['remarks']);
+  assert.deepEqual(validateCustomer({ ...ok.customer, remarks: 'あ'.repeat(301) }).map((e) => e.field), ['remarks']);
 });
 
 test('合計10台以上は直接相談の案内を出す', () => {
-  const nine = calculateQuote({ items: [item({ qty: 5 }), item({ mount: 'ceiling', qty: 4 })], delivery: {}, install: {} });
+  const nine = calc({ items: [item({ qty: 5 }), item({ mount: 'ceiling', qty: 4 })], delivery: {}, install: {} });
   assert.equal(nine.units, 9);
   assert.equal(nine.needsConsult, false);
-  const ten = calculateQuote({ items: [item({ qty: 5 }), item({ mount: 'ceiling', qty: 5 })], delivery: {}, install: {} });
+  const ten = calc({ items: [item({ qty: 5 }), item({ mount: 'ceiling', qty: 5 })], delivery: {}, install: {} });
   assert.equal(ten.needsConsult, true);
   assert.ok(ten.notes.some((n) => n.includes('10台以上')));
 });

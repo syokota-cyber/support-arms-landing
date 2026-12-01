@@ -6,6 +6,7 @@
  *
  * 振り分けルール:
  *   type='survey'                        → 「アンケート回答」  (サポートアーム)
+ *   type='quote'                         → 「Web見積」          (サポートアーム /quote/ の見積書発行)
  *   type='contact' & site='support-arm'  → 「サポートアーム問い合わせ」
  *   type='contact' & site='official'     → 「公式サイト」
  *   (site未指定の contact は「公式サイト」扱い)
@@ -52,6 +53,16 @@ function doPost(e) {
       appendRow_(ss, 'アンケート回答',
         ['タイムスタンプ', '業種・職種', '溶接作業の種類', '局所排気装置の導入状況', '導入検討の規模・予算感', 'お悩み・ご相談'],
         [stamp, data.job_role, data.welding_types, data.lev_status, data.introduction_scale, data.free_text]);
+
+    } else if (data.type === 'quote') {
+      // サポートアーム Web見積（functions/api/quote.js）。1回の見積書発行＝1行
+      appendRow_(ss, 'Web見積',
+        ['タイムスタンプ', '見積番号', '再発行', '会社名', '部署', 'お名前', 'メールアドレス', '電話番号',
+         '業種・職種', '見積書の用途', '明細', '台数', '小計（税抜）', '合計（税込）', '別途見積', '10台以上',
+         '納入先', '納入方法', '取付', '納品希望時期', 'ご要望', '参考資料', '自動返信'],
+        [stamp, data.quote_no, data.revised, data.company, data.dept, data.name, data.email, data.phone,
+         data.job_role, data.purpose, data.items, data.units, data.subtotal, data.total, data.has_pending, data.needs_consult,
+         data.prefecture, data.delivery_method, data.install, data.timing, data.remarks, data.attach_ref, reply]);
 
     } else if (data.type === 'contact' && data.site === 'support-arm') {
       appendRow_(ss, 'サポートアーム問い合わせ',

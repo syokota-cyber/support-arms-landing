@@ -1,16 +1,12 @@
 /**
- * Web見積 料金マスタ
+ * Web見積 マスタ（表示名・選択肢・社内ルール）
  *
- * ⚠️ 現在の金額はすべて【仮価格】です（フェーズ1のUI検証用）。
- *    正式価格が決まったら、このファイルの数値だけを差し替えてください。
- *    差し替え後に PROVISIONAL を false にすると、画面・帳票の「仮価格」表示が消えます。
+ * ⚠️ 金額はここに書かない。このファイルはブラウザにも配信されるため。
+ *    価格表は管理画面（/quote/admin/）から登録し、Cloudflare KV に保存される。
+ *    未登録のときの初期値は functions/_lib/default-prices.js（サーバー専用・非公開）。
  *
- * 金額はすべて税抜・円。null は「別途お見積り」を意味します。
- * このファイルは画面（scripts/quote/app.js）と、フェーズ2以降のサーバー
- * （functions/api/*.js）で共用する前提のため、DOMに依存するコードを書かないこと。
+ * 画面（scripts/quote/app.js）とサーバー（functions/）で共用するため、DOMに依存するコードを書かないこと。
  */
-
-export const PROVISIONAL = true;
 
 export const TAX_RATE = 0.1;
 
@@ -32,12 +28,14 @@ export const ISSUER = {
   tel: '03-3756-1511',
   fax: '03-3750-2865',
   email: 'customer@iwashiro.co.jp',
-  /** 適格請求書発行事業者 登録番号（例: T1234567890123）。空なら帳票に出さない */
-  invoiceRegNo: '',
+  // 適格請求書発行事業者 登録番号・支払条件は価格表（管理画面）で設定する
 };
 
-/** 支払条件（帳票に印字）。正式決定までは「別途協議」 */
-export const PAYMENT_TERMS = '別途協議';
+/** 業種・職種（LPの問い合わせフォームと同じ選択肢） */
+export const JOB_ROLES = ['現場作業者', '現場設備担当者', '工場管理者・責任者', '設備会社', '代理店', 'その他'];
+
+/** 見積書の用途（営業が優先順位を付けるために聞く） */
+export const QUOTE_PURPOSES = ['社内稟議用', '他社と比較検討中', '発注予定'];
 
 /** 取付タイプ */
 export const MOUNTS = {
@@ -60,47 +58,32 @@ export const DIAMETERS = {
   200: { label: 'φ200', hoodSize: 'D=φ200×d=φ300' },
 };
 
-/** 本体単価（税抜）。キーは型式。ダクト径によらず取付タイプごとに同額 */
-export const ARM_PRICES = {
-  SAK100: 320000,
-  SAK150: 320000,
-  SAK200: 320000,
-  SAT100: 350000,
-  SAT150: 350000,
-  SAT200: 350000,
-};
-
-/** オプションフード（仮） */
+/** オプションフード */
 export const HOODS = {
-  none: { label: 'なし', prices: null },
-  sus: { label: 'ステンレス製フード', prices: { 100: 18000, 150: 22000, 200: 26000 } },
-  alu: { label: 'アルミ製フード', prices: { 100: 14000, 150: 17000, 200: 20000 } },
+  none: { label: 'なし' },
+  sus: { label: 'ステンレス製フード' },
+  alu: { label: 'アルミ製フード' },
 };
 
-/** 支柱（壁取付型を壁から離して使う場合）。仕様決定後の別途見積 */
+/** 支柱（壁取付型を壁から離して使う場合） */
 export const POLE = {
   label: '支柱（アンカー固定）',
-  price: null,
   availableFor: ['wall'],
 };
 
-/**
- * 配送エリア（仮）
- * 送料 = base（1台目）+ perExtra ×（2台目以降の台数）
- * base が null のエリアは別途お見積り
- */
+/** 配送エリア（運賃・出張費は価格表で設定） */
 export const ZONES = {
-  hokkaido: { label: '北海道', base: 12000, perExtra: 6000, travel: 70000 },
-  tohoku: { label: '東北', base: 8000, perExtra: 4000, travel: 50000 },
-  kanto: { label: '関東', base: 5000, perExtra: 2500, travel: 20000 },
-  shinetsu: { label: '信越', base: 7000, perExtra: 3500, travel: 40000 },
-  hokuriku: { label: '北陸', base: 7000, perExtra: 3500, travel: 40000 },
-  chubu: { label: '中部', base: 7000, perExtra: 3500, travel: 40000 },
-  kansai: { label: '関西', base: 8000, perExtra: 4000, travel: 50000 },
-  chugoku: { label: '中国', base: 9000, perExtra: 4500, travel: 70000 },
-  shikoku: { label: '四国', base: 9000, perExtra: 4500, travel: 70000 },
-  kyushu: { label: '九州', base: 10000, perExtra: 5000, travel: 70000 },
-  okinawa: { label: '沖縄', base: null, perExtra: null, travel: null },
+  hokkaido: { label: '北海道' },
+  tohoku: { label: '東北' },
+  kanto: { label: '関東' },
+  shinetsu: { label: '信越' },
+  hokuriku: { label: '北陸' },
+  chubu: { label: '中部' },
+  kansai: { label: '関西' },
+  chugoku: { label: '中国' },
+  shikoku: { label: '四国' },
+  kyushu: { label: '九州' },
+  okinawa: { label: '沖縄' },
 };
 
 /** 都道府県 → 配送エリア（JIS順） */
@@ -123,11 +106,3 @@ export const PREFECTURES = [
   ['大分県', 'kyushu'], ['宮崎県', 'kyushu'], ['鹿児島県', 'kyushu'],
   ['沖縄県', 'okinawa'],
 ];
-
-/**
- * 取付工事（仮）
- * 取付費 = 出張費（エリア別 ZONES[].travel）+ 1台あたり作業費 × 台数
- */
-export const INSTALL = {
-  perUnit: { wall: 25000, ceiling: 35000 },
-};

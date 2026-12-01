@@ -209,6 +209,7 @@
 
   <!-- Stylesheets -->
   <link rel="stylesheet" href="./styles/main.css?v=20260616a">
+  <link rel="stylesheet" href="./styles/quote-entry.css?v=20261201h">
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -238,11 +239,16 @@
             <li><a href="#faq">FAQ・サポート</a></li>
             <li><a href="#download-guide" data-open-download-modal>無料資料</a></li>
             <li class="nav-tel"><a href="tel:0337561511">TEL: 03-3756-1511</a></li>
+            <li><a href="/quote/" class="nav-quote" data-quote-entry="header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Web見積</a></li>
             <li><a href="#contact" class="nav-cta">ご相談・お見積もり</a></li>
           </ul>
         </nav>
 
         <div class="header__actions">
+          <a href="/quote/" class="header__quote-btn" data-quote-entry="header_mobile" aria-label="Web見積（かんたん見積シミュレーション）">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            <span>見積</span>
+          </a>
           <a href="tel:0337561511" class="header__phone-btn" aria-label="電話で相談する">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" stroke-width="2"/>
@@ -285,6 +291,15 @@
             <source src="./assets/videos/hero/supportarm-hero-loop-720.mp4" type="video/mp4">
           </video>
           <div class="hero__overlay"></div>
+        </div>
+
+        <!-- 動画の下：見積と相談の入口 -->
+        <div class="hero__cta hero__cta--below">
+          <a href="/quote/" class="btn btn--large hero__quote-btn" data-quote-entry="hero">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            かんたん見積シミュレーション（無料）
+          </a>
+          <a href="#contact" class="hero__consult-link">まずは相談する</a>
         </div>
 
       </div>
@@ -1442,6 +1457,15 @@
         </div>
       </div>
 
+      <!-- 仕様の続き：この仕様で見積をシミュレーション -->
+      <div class="specs-quote" data-animate>
+        <p class="specs-quote__text">
+          <strong>この仕様で、いくらになるか試せます。</strong>
+          取付タイプ・ノズルサイズ・台数と、配送先・取付方法を選ぶだけで金額が分かります。そのまま社内稟議用の見積書（PDF）も作れます。
+        </p>
+        <a href="/quote/" class="btn btn--primary specs-quote__btn" data-quote-entry="specs">見積をシミュレーション</a>
+      </div>
+
       <!-- Manual Download Button -->
       <div class="specs-manual" data-animate>
         <div class="specs-manual__content">
@@ -1495,16 +1519,6 @@
       </div>
     </div>
   </section>
-
-  <!-- Inline CTA after Specs -->
-  <div class="inline-cta" data-animate>
-    <div class="container">
-      <div class="inline-cta__content">
-        <p class="inline-cta__text">仕様の詳細やお見積もりはこちらから。</p>
-        <a href="#contact" class="btn btn--primary">概算お見積もり（無料）</a>
-      </div>
-    </div>
-  </div>
 
   <!-- After-Support Section -->
   <section class="after-support" id="after-support">
@@ -2395,6 +2409,21 @@
           技術スタッフが最適なご提案をいたします。
         </p>
 
+        <div class="quote-choice">
+          <a href="/quote/" class="quote-choice__card quote-choice__card--quote" data-quote-entry="contact">
+            <span class="quote-choice__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>
+            <span class="quote-choice__title">Web見積でシミュレーション</span>
+            <span class="quote-choice__desc">取付タイプ・ノズルサイズ・数量・配送先を選ぶだけで金額が分かります。社内稟議用の見積書（PDF）もその場で作れます。</span>
+            <span class="quote-choice__go">見積ページへ</span>
+          </a>
+          <a href="#contactForm" class="quote-choice__card">
+            <span class="quote-choice__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+            <span class="quote-choice__title">フォームで相談する</span>
+            <span class="quote-choice__desc">用途に合うかの確認、特殊仕様、10台以上のご検討はこちら。3営業日以内にご回答します。</span>
+            <span class="quote-choice__go">下のフォームへ</span>
+          </a>
+        </div>
+
         <div class="cta__form-wrapper">
           <form class="contact-form" id="contactForm">
             <div class="form-row">
@@ -2548,7 +2577,14 @@
     </div>
   </footer>
 
+  <!-- スマホ：特徴セクション以降で表示する見積・電話の帯 -->
+  <div class="quote-bar" id="quoteBar" aria-hidden="true">
+    <a href="/quote/" class="quote-bar__quote" data-quote-entry="floating" tabindex="-1"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Web見積</a>
+    <a href="tel:0337561511" class="quote-bar__tel" tabindex="-1">電話で相談</a>
+  </div>
+
   <!-- Scripts -->
   <script type="module" src="./scripts/main.js"></script>
+  <script type="module" src="./scripts/quote-entry.js"></script>
 </body>
 </html>

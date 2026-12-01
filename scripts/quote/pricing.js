@@ -1,13 +1,14 @@
 /**
  * Web見積 計算ロジック（純粋関数のみ）
  *
- * 画面とサーバー（フェーズ2以降）で同じ計算をするため、DOM・localStorage・
- * 現在時刻などには触れない。日付は呼び出し側から渡す。
+ * 画面とサーバーで共用するため、DOM・localStorage・現在時刻などには触れない。日付は呼び出し側から渡す。
+ * 金額の計算は価格表（scripts/quote/price-table.js の形）を引数で受け取る。
+ * 価格表はサーバーにしかないので、金額の計算は実際にはサーバー（functions/）だけで行う。
  */
 
 import {
-  TAX_RATE, QUOTE_VALID_DAYS, STANDARD_LEAD_DAYS, CONSULT_UNITS,
-  MOUNTS, DIAMETERS, ARM_PRICES, HOODS, POLE, ZONES, PREFECTURES, INSTALL,
+  TAX_RATE, QUOTE_VALID_DAYS, STANDARD_LEAD_DAYS, CONSULT_UNITS, JOB_ROLES, QUOTE_PURPOSES,
+  MOUNTS, DIAMETERS, HOODS, POLE, ZONES, PREFECTURES,
 } from './master.js';
 
 const PREF_TO_ZONE = new Map(PREFECTURES);
@@ -33,9 +34,9 @@ export const normalizeQty = (n) => {
 };
 
 /** カート1行分の単価（本体＋フード。支柱は別途なので含めない） */
-export const itemUnitPrice = (item) => {
-  const arm = ARM_PRICES[modelCode(item.mount, item.diameter)];
-  const hood = item.hood !== 'none' ? HOODS[item.hood].prices[item.diameter] : 0;
+export const itemUnitPrice = (item, P) => {
+  const arm = P.arms[modelCode(item.mount, item.diameter)];
+  const hood = item.hood !== 'none' ? P.hoods[item.hood][item.diameter] : 0;
   return arm + hood;
 };
 
@@ -48,12 +49,16 @@ const line = (name, spec, qty, unit, unitPrice) => ({
   amount: unitPrice === null ? null : unitPrice * qty,
 });
 
+/** 合計台数（金額を使わないので画面側でも計算できる） */
+export const totalUnits = (items = []) => items.reduce((s, it) => s + it.qty, 0);
+
 /**
  * 見積明細と合計を計算する
+ * @param P 価格表
  * @returns {{ lines, subtotal, tax, total, units, hasPending, needsConsult, notes }}
  *   amount が null の明細は「別途お見積り」で、合計には含めない
  */
-export function calculateQuote(state) {
+export function calculateQuote(state, P) {
   const lines = [];
   const notes = [];
   const items = state.items || [];
@@ -67,17 +72,17 @@ export function calculateQuote(state) {
     lines.push(line(
       `サポートアーム ${MOUNTS[it.mount].label} ${code}`,
       `ノズルサイズ ${dia.label}／導電性仕様`,
-      it.qty, '台', ARM_PRICES[code],
+      it.qty, '台', P.arms[code],
     ));
     if (it.hood !== 'none') {
       lines.push(line(
         `オプション ${HOODS[it.hood].label}`,
         `${dia.hoodSize}（${code}用）`,
-        it.qty, '個', HOODS[it.hood].prices[it.diameter],
+        it.qty, '個', P.hoods[it.hood][it.diameter],
       ));
     }
     if (it.pole && POLE.availableFor.includes(it.mount)) {
-      lines.push(line(POLE.label, `${code}用`, it.qty, '本', POLE.price));
+      lines.push(line(POLE.label, `${code}用`, it.qty, '本', P.pole));
     }
   }
 
@@ -85,23 +90,24 @@ export function calculateQuote(state) {
   const zone = zoneOf(delivery.prefecture);
 
   if (units > 0 && zone && delivery.method !== 'pickup') {
-    const pending = zone.base === null || delivery.remote;
+    const ship = P.shipping[zone.key];
+    const pending = ship.base === null || delivery.remote;
     lines.push(line(
       '運賃',
       `${zone.label}エリア（${delivery.prefecture}${delivery.remote ? '・離島等' : ''}）／${units}台`,
       1, '式',
-      pending ? null : zone.base + zone.perExtra * (units - 1),
+      pending ? null : ship.base + ship.perExtra * (units - 1),
     ));
   }
 
   if (units > 0 && zone && install.mode === 'request') {
-    const travelPending = zone.travel === null || delivery.remote;
-    lines.push(line('取付工事 出張費', `${zone.label}エリア`, 1, '式', travelPending ? null : zone.travel));
+    const travel = P.travel[zone.key];
+    lines.push(line('取付工事 出張費', `${zone.label}エリア`, 1, '式', travel === null || delivery.remote ? null : travel));
     for (const mount of ['wall', 'ceiling']) {
       if (unitsByMount[mount] > 0) {
         lines.push(line(
           `取付工事費（${MOUNTS[mount].label}）`, '本体の取付・動作調整',
-          unitsByMount[mount], '台', INSTALL.perUnit[mount],
+          unitsByMount[mount], '台', P.install[mount],
         ));
       }
     }
@@ -183,30 +189,80 @@ export function timingLabel(timing, today) {
 export const quoteExpiry = (issued) => addDays(issued, QUOTE_VALID_DAYS);
 
 /* ------------------------------------------------------------------
+ * 見積書の「条件」「備考」（見積書の画面とメールで同じ文面を使う）
+ * ------------------------------------------------------------------ */
+
+/** 見積書の条件欄 [項目, 内容] の配列（支払条件は価格表の設定） */
+export function quoteConditions(state, issued, paymentTerms) {
+  const zone = zoneOf(state.delivery.prefecture);
+  return [
+    ['件名', 'サポートアーム 導入の件'],
+    ['納品希望時期', timingLabel(state.timing, issued)],
+    ['納入場所', `${state.delivery.prefecture}（${zone.label}エリア）${state.delivery.remote ? '・特殊地域' : ''}`],
+    ['納入方法', state.delivery.method === 'pickup' ? '弊社工場引取り' : '配送'],
+    ['取付', state.install.mode === 'request' ? '弊社にて取付工事' : 'お客様にて取付'],
+    ['支払条件', paymentTerms],
+    ['有効期限', `${formatDate(quoteExpiry(issued))}（${QUOTE_VALID_DAYS}日間）`],
+  ];
+}
+
+/** 見積書の備考欄（計算結果に応じた注記＋定型文） */
+export const quoteNotes = (q) => [
+  ...q.notes,
+  'ダクトホースは別売りです（お客様にてご準備ください）。',
+  '納期はご注文から約1.5ヶ月です。特殊仕様の場合は長くなることがあります。',
+  '導入後の技術相談・部品交換・修理は、製造元の岩代工業が直接対応いたします。',
+  '本見積書はWeb見積システムにより自動作成されたものです。',
+];
+
+/* ------------------------------------------------------------------
  * 入力チェック
  * ------------------------------------------------------------------ */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** 見積書の発行に必要な項目のチェック。エラーの配列（空なら OK）を返す */
-export function validateForQuote(state) {
+const URL_RE = /https?:\/\/|www\./i;
+
+/** 文字数の上限（問い合わせフォームの考え方に合わせる） */
+export const LIMITS = { company: 80, dept: 80, name: 40, email: 120, tel: 20, remarks: 300 };
+
+/** カートの中身のチェック（見積書の登録画面を開く前） */
+export function validateCart(state) {
   const errors = [];
-  const c = state.customer || {};
   if (!state.items || state.items.length === 0) {
     errors.push({ field: 'items', message: '製品を1つ以上カートに追加してください。' });
   }
   if (!zoneOf(state.delivery?.prefecture)) {
     errors.push({ field: 'prefecture', message: '納入先（設置場所）の都道府県を選んでください。' });
   }
-  if (!c.company?.trim()) errors.push({ field: 'company', message: '会社名を入力してください。' });
-  if (!c.name?.trim()) errors.push({ field: 'name', message: 'ご担当者名を入力してください。' });
-  if (!c.email?.trim()) {
+  return errors;
+}
+
+/** 見積書の発行時に登録してもらう情報のチェック（画面とサーバーで共用） */
+export function validateCustomer(c = {}) {
+  const errors = [];
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  if (!str(c.company)) errors.push({ field: 'company', message: '会社名を入力してください。' });
+  if (!str(c.name)) errors.push({ field: 'name', message: 'お名前を入力してください。' });
+  if (!str(c.email)) {
     errors.push({ field: 'email', message: 'メールアドレスを入力してください。' });
-  } else if (!EMAIL_RE.test(c.email.trim())) {
+  } else if (!EMAIL_RE.test(str(c.email))) {
     errors.push({ field: 'email', message: 'メールアドレスの形式をご確認ください。' });
+  }
+  if (!JOB_ROLES.includes(c.jobRole)) errors.push({ field: 'jobRole', message: '業種・職種を選んでください。' });
+  if (!QUOTE_PURPOSES.includes(c.purpose)) errors.push({ field: 'purpose', message: '見積書の用途を選んでください。' });
+  for (const [k, max] of Object.entries(LIMITS)) {
+    if (str(c[k]).length > max) errors.push({ field: k, message: `${max}文字以内で入力してください。` });
+  }
+  // 迷惑送信対策：問い合わせフォームと同じく、URLを含む送信は受け付けない
+  if (['company', 'dept', 'name', 'remarks'].some((k) => URL_RE.test(str(c[k])))) {
+    errors.push({ field: 'remarks', message: 'URLを含む送信はできません。' });
   }
   return errors;
 }
+
+/** 見積書の発行に必要なすべてのチェック */
+export const validateForQuote = (state) => [...validateCart(state), ...validateCustomer(state.customer)];
 
 /* ------------------------------------------------------------------
  * 表示用
@@ -214,7 +270,7 @@ export function validateForQuote(state) {
 
 export const yen = (n) => `¥${n.toLocaleString('ja-JP')}`;
 
-/** 見積番号（フェーズ1はブラウザで仮発行。フェーズ2でサーバー採番に切り替える） */
+/** 見積番号（サーバーで発行する） */
 export function makeQuoteNo(date, randomValues) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const p = (n) => String(n).padStart(2, '0');

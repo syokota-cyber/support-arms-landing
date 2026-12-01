@@ -22,3 +22,6 @@ Thumbs.db
 
 # Dependencies
 node_modules/
+
+# Cloudflare Pages Functions のローカル用環境変数（秘密鍵を含む）
+.dev.vars

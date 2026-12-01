@@ -1,22 +1,27 @@
 /**
- * Web見積 画面制御（フェーズ1：ブラウザ内で完結。サーバー送信なし）
+ * Web見積 画面制御
+ * 構成・カートはブラウザ内で完結。見積書の表示（PDF保存）の直前に最低限の登録をしてもらい、
+ * /api/quote（functions/api/quote.js）で再計算・見積番号の発行・控えメール・customer@ への通知を行う。
  */
 
 import {
-  PROVISIONAL, CONSULT_UNITS, MOUNTS, DIAMETERS, HOODS, POLE, PREFECTURES, ZONES, INSTALL,
-  STANDARD_LEAD_DAYS, ISSUER, PAYMENT_TERMS, QUOTE_VALID_DAYS,
+  CONSULT_UNITS, MOUNTS, DIAMETERS, HOODS, POLE, PREFECTURES, ZONES,
+  STANDARD_LEAD_DAYS, ISSUER, JOB_ROLES, QUOTE_PURPOSES,
 } from './master.js';
 import {
-  calculateQuote, itemUnitPrice, modelCode, sameConfig, normalizeQty, zoneOf,
-  deliveryPeriods, timingLabel, validateForQuote, quoteExpiry, formatDate,
-  makeQuoteNo, yen,
+  totalUnits, modelCode, sameConfig, normalizeQty, zoneOf,
+  deliveryPeriods, timingLabel, validateCart, validateCustomer, quoteConditions, quoteNotes,
+  formatDate, yen,
 } from './pricing.js';
+import { TURNSTILE_SITE_KEY } from './config.js';
 import {
   MOUNT_MEDIA, DUCT_SIZES, HOOD_MEDIA, SPECS, SUPPORT_LEAD, SUPPORT_POINTS, SUPPORT_MENU,
   COMPARISON, PRICE_REASON, icon,
 } from './content.js';
 
 const STORAGE_KEY = 'sa-web-quote-v1';
+/** 最後に発行した見積（同じ内容なら再送しない／内容が変わったら版数を上げるため） */
+const ISSUED_KEY = 'sa-web-quote-issued-v1';
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,7 +49,7 @@ const defaultState = () => ({
   delivery: { prefecture: '', method: 'ship', remote: false },
   install: { mode: 'self', highWork: false },
   timing: { kind: 'asap', period: '' },
-  customer: { company: '', dept: '', name: '', email: '', tel: '', remarks: '' },
+  customer: { company: '', dept: '', name: '', email: '', tel: '', jobRole: '', purpose: '', remarks: '' },
   attachRef: true,
 });
 
@@ -135,6 +140,7 @@ function buildOptions() {
       <span class="q-mount__body">
         <span class="q-mount__media">
           <img src="${media.photo}" alt="${esc(media.photoAlt)}" loading="lazy">
+          <span class="q-mount__detail"><img src="${media.detail}" alt="${esc(media.detailAlt)}" loading="lazy"><span>取付部</span></span>
           <span class="q-mount__series">${m.series}</span>
           <span class="q-mount__check" aria-hidden="true">${icon('check')}</span>
         </span>
@@ -146,7 +152,7 @@ function buildOptions() {
             <span><small>本体</small>${esc(spec.weight)}</span>
           </span>
           <span class="q-mount__foot">
-            <span class="q-mount__price" data-mount-price="${key}"></span>
+            <span class="q-mount__model" data-mount-model="${key}"></span>
             <button type="button" class="q-link" data-drawing="${key}">寸法図を見る</button>
           </span>
         </span>
@@ -178,7 +184,7 @@ function buildOptions() {
         </span>
         <span class="q-hood__title">${esc(key === 'none' ? 'フードなし' : h.label)}</span>
         <span class="q-hood__note">${esc(media.note)}</span>
-        <span class="q-hood__price" data-hood-price="${key}"></span>
+        <span class="q-hood__kind">${key === 'none' ? '標準' : 'オプション'}</span>
       </span>
     </label>`;
   }).join('');
@@ -193,6 +199,11 @@ function buildOptions() {
     <optgroup label="${esc(ZONES[zone].label)}">
       ${prefs.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}
     </optgroup>`).join(''));
+
+  const pills = (name, values) => values.map((v) => `
+    <label class="q-pill"><input type="radio" name="${name}" value="${esc(v)}"><span>${esc(v)}</span></label>`).join('');
+  $('jobRoleOptions').innerHTML = pills('jobRole', JOB_ROLES);
+  $('purposeOptions').innerHTML = pills('purpose', QUOTE_PURPOSES);
 
   const periods = deliveryPeriods(todayParts());
   $('periodInput').innerHTML = periods.map((p) => `<option value="${p.value}">${p.label}</option>`).join('');
@@ -253,6 +264,10 @@ function hydrateForm() {
   document.querySelectorAll('[data-customer]').forEach((el) => {
     el.value = state.customer[el.dataset.customer];
   });
+  for (const name of ['jobRole', 'purpose']) {
+    const v = state.customer[name];
+    document.querySelectorAll(`input[name="${name}"]`).forEach((i) => { i.checked = i.value === v; });
+  }
 }
 
 /* ------------------------------------------------------------------
@@ -317,14 +332,9 @@ function renderDraft() {
   $('adderMode').classList.toggle('is-editing', editing);
   $('addBtnLabel').textContent = editing ? '別の構成を追加' : 'カートに追加';
 
-  // 選んだノズルサイズでの価格をカードに反映
+  // 金額はカートに入れるまで出さない（カードには選んだノズルサイズの型式だけを出す）
   for (const key of Object.keys(MOUNTS)) {
-    document.querySelector(`[data-mount-price="${key}"]`).textContent =
-      `${modelCode(key, cfg.diameter)}　${yen(itemUnitPrice({ mount: key, diameter: cfg.diameter, hood: 'none' }))}`;
-  }
-  for (const [key, h] of Object.entries(HOODS)) {
-    document.querySelector(`[data-hood-price="${key}"]`).textContent =
-      h.prices ? `+${yen(h.prices[cfg.diameter])}` : '標準';
+    document.querySelector(`[data-mount-model="${key}"]`).textContent = modelCode(key, cfg.diameter);
   }
   $('hoodDim').innerHTML = cfg.hood === 'none'
     ? ''
@@ -332,14 +342,58 @@ function renderDraft() {
 
   $('draftModel').textContent = itemTitle(cfg);
   $('draftSpec').textContent = itemSpec(cfg);
-  animateYen($('draftPrice'), itemUnitPrice(cfg));
+}
+
+/* ---------- 金額（価格表はサーバーにしかないので、カートの金額は /api/quote-price で計算する） ---------- */
+
+let priced = null;      // 最後に受け取った計算結果 { key, data }
+let priceError = false;
+let priceTimer = 0;
+let priceSeq = 0;
+
+/** 金額の計算に使う内容（個人情報は含めない） */
+const priceKey = () => JSON.stringify({
+  items: state.items.map(({ mount, diameter, hood, pole, qty }) => ({ mount, diameter, hood, pole, qty })),
+  delivery: state.delivery,
+  install: state.install,
+});
+const pricedFresh = () => !!priced && priced.key === priceKey();
+
+function requestPrices() {
+  if (pricedFresh()) return;
+  clearTimeout(priceTimer);
+  priceTimer = setTimeout(async () => {
+    const key = priceKey();
+    const seq = ++priceSeq;
+    try {
+      const res = await fetch('/api/quote-price', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error('price api');
+      if (seq !== priceSeq) return; // もっと新しい計算を待っている
+      priced = { key, data };
+      priceError = false;
+    } catch {
+      if (seq !== priceSeq) return;
+      priceError = true;
+    }
+    renderPriced();
+  }, 120);
+}
+
+/** 金額が関わる表示だけを描き直す */
+function renderPriced() {
+  renderCart();
+  renderSummary();
+  renderZone();
+  if (priced) $('provisionalBanner').hidden = !priced.data.provisional;
 }
 
 function renderCart() {
-  const units = state.items.reduce((s, it) => s + it.qty, 0);
+  const units = totalUnits(state.items);
+  const fresh = pricedFresh();
   $('cartCount').textContent = units ? `${state.items.length}構成・計${units}台` : '';
   $('cartEmpty').hidden = state.items.length > 0;
-  $('cartList').innerHTML = state.items.map((it) => `
+  $('cartList').innerHTML = state.items.map((it, i) => `
     <li class="q-cart__item ${it.id === editingId ? 'is-editing' : ''}" data-id="${esc(it.id)}">
       <img class="q-cart__thumb" src="${MOUNT_MEDIA[it.mount].photo}" alt="" loading="lazy">
       <div class="q-cart__info">
@@ -352,33 +406,33 @@ function renderCart() {
         <input type="number" class="q-qty__input" data-cart-qty min="1" max="99" value="${it.qty}" inputmode="numeric" aria-label="数量（台）">
         <button type="button" class="q-qty__btn" data-cart-step="1" aria-label="1台増やす">＋</button>
       </div>
-      <span class="q-cart__amount">${yen(itemUnitPrice(it) * it.qty)}</span>
+      <span class="q-cart__amount ${fresh ? '' : 'is-updating'}">${fresh && priced.data.itemAmounts[i] !== null ? yen(priced.data.itemAmounts[i]) : '…'}</span>
       <button type="button" class="q-cart__remove" data-cart-remove aria-label="${esc(itemTitle(it))}を削除">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </li>`).join('');
 }
 
-function renderConditional(q) {
+/** 配送エリアの表示（金額は出さない。別途見積の地域かどうかはサーバーの計算結果で判断） */
+function renderZone() {
   const zone = zoneOf(state.delivery.prefecture);
-  const units = Math.max(q.units, 1);
   if (!zone) {
-    $('zoneCard').innerHTML = '<p class="q-zone__empty">都道府県を選ぶと、配送エリアと運賃の目安が表示されます。</p>';
-  } else {
-    const pending = zone.base === null || state.delivery.remote;
-    const ship = state.delivery.method === 'pickup'
-      ? '引取りのため運賃なし'
-      : pending ? '運賃は別途お見積り' : `運賃 ${yen(zone.base + zone.perExtra * (units - 1))}（${units}台）`;
-    $('zoneCard').innerHTML = `
-      <span class="q-zone__label">配送エリア</span>
-      <strong class="q-zone__name">${esc(zone.label)}</strong>
-      <span class="q-zone__fee">${esc(ship)}</span>`;
+    $('zoneCard').innerHTML = '<p class="q-zone__empty">都道府県を選ぶと、配送エリアが表示されます。</p>';
+    return;
   }
+  const shipLine = pricedFresh() ? priced.data.quote.lines.find((l) => l.name === '運賃') : null;
+  const ship = state.delivery.method === 'pickup'
+    ? '工場引取り（運賃なし）'
+    : state.delivery.remote || (shipLine && shipLine.amount === null) ? '運賃は別途お見積り' : '運賃は合計に含めて表示します';
+  $('zoneCard').innerHTML = `
+    <span class="q-zone__label">配送エリア</span>
+    <strong class="q-zone__name">${esc(zone.label)}</strong>
+    <span class="q-zone__fee">${esc(ship)}</span>`;
+}
 
-  const travel = zone && zone.travel !== null && !state.delivery.remote ? yen(zone.travel) : null;
-  $('installPrice').textContent = zone
-    ? `出張費 ${travel ?? '別途'}＋1台 ${yen(INSTALL.perUnit.wall)}〜`
-    : `1台 ${yen(INSTALL.perUnit.wall)}〜＋出張費`;
+function renderConditional() {
+  renderZone();
+
   $('installOptions').hidden = state.install.mode !== 'request';
 
   $('periodField').hidden = state.timing.kind !== 'period';
@@ -399,7 +453,9 @@ function renderConditional(q) {
 }
 
 /** 合計台数が多いときの「直接ご相談ください」の案内（カートの下と金額欄の2か所） */
-function renderConsult(q) {
+function renderConsult() {
+  const units = totalUnits(state.items);
+  const q = { units, needsConsult: units >= CONSULT_UNITS };
   const html = `
     <p class="q-consult__title">合計台数が${CONSULT_UNITS}台以上の場合は、直接お電話やフォームからご相談ください。</p>
     <p class="q-consult__links">
@@ -415,7 +471,12 @@ function renderConsult(q) {
   }
 }
 
-function renderSummary(q) {
+function renderSummary() {
+  $('sumPriceError').hidden = !priceError;
+  // 計算結果が届くまでは前回の金額を薄く表示しておく
+  $('summary').classList.toggle('is-updating', !pricedFresh() && !!priced);
+  if (!priced) return;
+  const q = priced.data.quote;
   $('summaryLines').innerHTML = q.lines.length
     ? q.lines.map((l) => `
       <li>
@@ -432,14 +493,12 @@ function renderSummary(q) {
 
 /** ステップナビの完了マーク */
 function renderStepNav() {
-  const c = state.customer;
   const done = {
     product: state.items.length > 0,
     delivery: !!zoneOf(state.delivery.prefecture),
     // 取付・時期は初期値があるので、製品を選んで先に進んだ時点で完了扱いにする
     install: state.items.length > 0,
     timing: state.items.length > 0,
-    customer: !!(c.company.trim() && c.name.trim() && c.email.trim()),
   };
   document.querySelectorAll('[data-step]').forEach((a) => {
     a.classList.toggle('is-done', !!done[a.dataset.step]);
@@ -447,14 +506,14 @@ function renderStepNav() {
 }
 
 function renderAll() {
-  const q = calculateQuote(state);
   renderDraft();
   renderCart();
-  renderConditional(q);
-  renderSummary(q);
-  renderConsult(q);
+  renderConditional();
+  renderSummary();
+  renderConsult();
   renderStepNav();
   refreshErrors();
+  requestPrices();
 }
 
 /* ------------------------------------------------------------------
@@ -479,7 +538,6 @@ function bindEvents() {
       case 'highWorkInput': state.install.highWork = t.checked; break;
       case 'timingKind': state.timing.kind = t.value; break;
       case 'periodInput': state.timing.period = t.value; break;
-      case 'attachRefInput': state.attachRef = t.checked; break;
       default:
         if (t.matches('[data-cart-qty]')) {
           const item = state.items.find((it) => it.id === t.closest('[data-id]').dataset.id);
@@ -490,16 +548,6 @@ function bindEvents() {
     renderAll();
   });
 
-  // 入力中の文字は再描画せずに保存だけする（カーソル位置が飛ばないように）
-  form.addEventListener('input', (e) => {
-    const key = e.target.dataset.customer;
-    if (key) {
-      state.customer[key] = e.target.value;
-      save();
-      renderStepNav();
-      refreshErrors();
-    }
-  });
 
   form.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-care]')) {
@@ -579,10 +627,12 @@ function bindEvents() {
     document.querySelector(`.q-cart__item[data-id="${CSS.escape(id)}"]`)?.classList.add('is-added');
   });
 
+  // 「見積書を作成する」→ カートを確認してから登録ダイアログを開く
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    issueQuote();
+    openIssue();
   });
+  bindIssueDialog();
 
   $('backToEditBtn').addEventListener('click', () => showView('builder'));
   $('printBtn').addEventListener('click', () => {
@@ -632,20 +682,17 @@ function observeSteps() {
  * 見積書
  * ------------------------------------------------------------------ */
 
-/** 一度「見積書を作成」を押したら、以降は入力のたびにエラー表示を更新する */
+/** 一度「見積書を作成」を押したら、以降は入力のたびにカートのエラー表示を更新する */
 let validationShown = false;
 
 function refreshErrors() {
-  if (validationShown) showErrors(validateForQuote(state), { focus: false });
+  if (validationShown) showErrors(validateCart(state), { focus: false });
 }
 
 function showErrors(errors, { focus = true } = {}) {
-  document.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+  document.querySelectorAll('#builderView .is-invalid').forEach((el) => el.classList.remove('is-invalid'));
   $('sumErrors').innerHTML = errors.map((e) => `<li>${esc(e.message)}</li>`).join('');
-  const fieldEl = {
-    items: $('cartList'), prefecture: $('prefectureInput'),
-    company: $('company'), name: $('name'), email: $('email'),
-  };
+  const fieldEl = { items: $('cartList'), prefecture: $('prefectureInput') };
   for (const e of errors) fieldEl[e.field]?.classList.add('is-invalid');
   if (focus && errors.length) {
     const first = fieldEl[errors[0].field];
@@ -654,48 +701,187 @@ function showErrors(errors, { focus = true } = {}) {
   }
 }
 
-function issueQuote() {
+/* ---------- 登録ダイアログ（見積書を表示する直前） ---------- */
+
+let turnstileWidget = null;
+let issuing = false;
+/** 一度送信したら、以降は入力のたびに登録欄のエラー表示を更新する */
+let issueValidationShown = false;
+const refreshIssueErrors = () => {
+  if (issueValidationShown) showIssueErrors(validateCustomer(issuePayload().customer), { scroll: false });
+};
+
+/** Turnstile は非同期で読み込まれるので、使えるようになるまで待ってから描画する */
+function renderTurnstile() {
+  if (turnstileWidget !== null) return;
+  if (!window.turnstile) {
+    setTimeout(renderTurnstile, 200);
+    return;
+  }
+  turnstileWidget = window.turnstile.render('#turnstileBox', {
+    sitekey: TURNSTILE_SITE_KEY,
+    language: 'ja',
+    action: 'quote_issue',
+  });
+}
+
+function openIssue() {
   validationShown = true;
-  const errors = validateForQuote(state);
+  const errors = validateCart(state);
   showErrors(errors);
   if (errors.length) return;
+  showIssueErrors([]);
+  $('issueDialog').showModal();
+  renderTurnstile();
+  track('quote_issue_open');
+}
 
-  const today = todayParts();
-  const quoteNo = makeQuoteNo(today, crypto.getRandomValues(new Uint8Array(4)));
-  const q = calculateQuote(state);
-  $('quoteDoc').innerHTML = renderDocument(q, quoteNo, today);
-  $('refDoc').hidden = !state.attachRef;
-  $('refDoc').innerHTML = state.attachRef ? renderReference(quoteNo) : '';
-  track('quote_issue', {
-    value: q.total, currency: 'JPY', units: q.units, has_pending: q.hasPending, attach_ref: state.attachRef,
+function showIssueErrors(errors, { scroll = true } = {}) {
+  document.querySelectorAll('#issueDialog .is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+  $('issueErrors').innerHTML = errors.map((e) => `<li>${esc(e.message)}</li>`).join('');
+  const fieldEl = {
+    company: $('company'), dept: $('dept'), name: $('name'), email: $('email'), tel: $('tel'),
+    remarks: $('remarks'), jobRole: $('jobRoleField'), purpose: $('purposeField'),
+  };
+  for (const e of errors) fieldEl[e.field]?.classList.add('is-invalid');
+  if (scroll && errors.length) $('issueErrors').scrollIntoView({ block: 'nearest' });
+}
+
+function bindIssueDialog() {
+  const dialog = $('issueDialog');
+  const form = $('issueForm');
+
+  form.addEventListener('input', (e) => {
+    const key = e.target.dataset.customer;
+    if (key) {
+      state.customer[key] = e.target.value;
+      save();
+      refreshIssueErrors();
+    }
   });
+  form.addEventListener('input', () => track('form_input_start', { form_name: 'quote' }), { once: true });
+  form.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'jobRole' || t.name === 'purpose') state.customer[t.name] = t.value;
+    if (t.id === 'attachRefInput') state.attachRef = t.checked;
+    save();
+    refreshIssueErrors();
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitIssue();
+  });
+  dialog.addEventListener('click', (e) => {
+    if (issuing) return;
+    if (e.target === dialog || e.target.closest('[data-close-issue]')) dialog.close();
+  });
+  dialog.addEventListener('cancel', (e) => { if (issuing) e.preventDefault(); });
+}
+
+/** 送信する内容（金額は送らない。サーバーで計算し直す） */
+const issuePayload = () => ({
+  items: state.items.map(({ mount, diameter, hood, pole, qty }) => ({ mount, diameter, hood, pole, qty })),
+  delivery: state.delivery,
+  install: state.install,
+  timing: state.timing,
+  customer: Object.fromEntries(Object.entries(state.customer).map(([k, v]) => [k, v.trim()])),
+  attachRef: state.attachRef,
+});
+
+const loadIssued = () => {
+  try { return JSON.parse(localStorage.getItem(ISSUED_KEY) || 'null'); } catch { return null; }
+};
+
+async function submitIssue() {
+  if (issuing) return;
+  const payload = issuePayload();
+  issueValidationShown = true;
+  const errors = validateCustomer(payload.customer);
+  if (errors.length) {
+    showIssueErrors(errors);
+    return;
+  }
+
+  // 同じ内容をもう一度発行するときは、前回の見積をそのまま表示する（通知を重複させない）
+  const hash = JSON.stringify(payload);
+  const last = loadIssued();
+  if (last && last.hash === hash) {
+    $('issueDialog').close();
+    showDocument(last.result);
+    track('quote_issue_reuse');
+    return;
+  }
+
+  const token = window.turnstile && turnstileWidget !== null ? window.turnstile.getResponse(turnstileWidget) : '';
+  if (!token) {
+    showIssueErrors([{ field: '', message: 'ボット判定の確認が終わるまで、少しお待ちください。' }]);
+    return;
+  }
+
+  issuing = true;
+  const btn = $('issueSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '見積書を発行しています…';
+  showIssueErrors([]);
+  try {
+    const res = await fetch('/api/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        turnstileToken: token,
+        website: $('website').value,
+        // 同じ方の再発行なら、前回の番号に版数を付けてもらう
+        prevQuoteNo: last && last.email === payload.customer.email.toLowerCase() ? last.result.quoteNo : undefined,
+      }),
+    });
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok || !result.success) {
+      showIssueErrors(result.errors?.length ? result.errors : [{
+        field: '', message: result.error || '送信に失敗しました。お手数ですが、もう一度お試しいただくか、お電話（03-3756-1511）にてお問い合わせください。',
+      }]);
+      track('quote_issue_failed', { status: res.status });
+      return;
+    }
+    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, email: payload.customer.email.toLowerCase(), result }));
+    track('quote_issue', {
+      value: result.quote.total, currency: 'JPY', units: result.quote.units,
+      has_pending: result.quote.hasPending, attach_ref: state.attachRef, revised: result.revised,
+    });
+    $('issueDialog').close();
+    showDocument(result);
+  } catch {
+    showIssueErrors([{ field: '', message: '通信に失敗しました。お手数ですが、もう一度お試しいただくか、お電話（03-3756-1511）にてお問い合わせください。' }]);
+    track('quote_issue_failed', { status: 0 });
+  } finally {
+    issuing = false;
+    btn.disabled = false;
+    btn.textContent = '登録して見積書を発行';
+    // Turnstile のトークンは1回きりなので、次の送信に備えて取り直す
+    if (window.turnstile && turnstileWidget !== null) window.turnstile.reset(turnstileWidget);
+  }
+}
+
+/** サーバーが計算・発行した内容で見積書を描画する */
+function showDocument(result) {
+  const terms = result.terms || { provisional: true, paymentTerms: '別途協議', invoiceRegNo: '' };
+  $('quoteDoc').innerHTML = renderDocument(result.quote, result.quoteNo, result.issued, terms);
+  $('refDoc').hidden = !state.attachRef;
+  $('refDoc').innerHTML = state.attachRef ? renderReference(result.quoteNo, terms) : '';
+  $('issuedNotice').textContent =
+    `見積番号 ${result.quoteNo} を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
   showView('document');
 }
 
 /** [a, b, c, d] → [[a, b], [c, d]]（奇数個のときは最後が1つ） */
 const pairs = (arr) => arr.reduce((rows, x, i) => (i % 2 ? rows[rows.length - 1].push(x) : rows.push([x]), rows), []);
 
-const watermark = () => (PROVISIONAL ? '<div class="q-doc__watermark" aria-hidden="true">仮価格・テスト</div>' : '');
+const watermark = (terms) => (terms.provisional ? '<div class="q-doc__watermark" aria-hidden="true">仮価格・テスト</div>' : '');
 
-function renderDocument(q, quoteNo, today) {
+function renderDocument(q, quoteNo, today, terms) {
   const c = state.customer;
-  const zone = zoneOf(state.delivery.prefecture);
-  const conditions = [
-    ['件名', 'サポートアーム 導入の件'],
-    ['納品希望時期', timingLabel(state.timing, today)],
-    ['納入場所', `${state.delivery.prefecture}（${zone.label}エリア）${state.delivery.remote ? '・特殊地域' : ''}`],
-    ['納入方法', state.delivery.method === 'pickup' ? '弊社工場引取り' : '配送'],
-    ['取付', state.install.mode === 'request' ? '弊社にて取付工事' : 'お客様にて取付'],
-    ['支払条件', PAYMENT_TERMS],
-    ['有効期限', `${formatDate(quoteExpiry(today))}（${QUOTE_VALID_DAYS}日間）`],
-  ];
-  const notes = [
-    ...q.notes,
-    'ダクトホースは別売りです（お客様にてご準備ください）。',
-    '納期はご注文から約1.5ヶ月です。特殊仕様の場合は長くなることがあります。',
-    '導入後の技術相談・部品交換・修理は、製造元の岩代工業が直接対応いたします。',
-    '本見積書はWeb見積システムにより自動作成されたものです。',
-  ];
+  const conditions = quoteConditions(state, today, terms.paymentTerms);
+  const notes = quoteNotes(q);
   const rows = q.lines.map((l, i) => `
     <tr>
       <td class="c">${i + 1}</td>
@@ -710,7 +896,7 @@ function renderDocument(q, quoteNo, today) {
     .repeat(Math.max(0, 8 - q.lines.length));
 
   return `
-    ${watermark()}
+    ${watermark(terms)}
     <header class="q-doc__head">
       <h1 class="q-doc__title">御 見 積 書</h1>
       <dl class="q-doc__meta">
@@ -737,7 +923,7 @@ function renderDocument(q, quoteNo, today) {
         <p>${esc(ISSUER.postal)} ${esc(ISSUER.address)}</p>
         <p>TEL ${esc(ISSUER.tel)}　FAX ${esc(ISSUER.fax)}</p>
         <p>${esc(ISSUER.email)}</p>
-        ${ISSUER.invoiceRegNo ? `<p>登録番号 ${esc(ISSUER.invoiceRegNo)}</p>` : ''}
+        ${terms.invoiceRegNo ? `<p>登録番号 ${esc(terms.invoiceRegNo)}</p>` : ''}
       </div>
     </div>
 
@@ -768,7 +954,7 @@ function renderDocument(q, quoteNo, today) {
 }
 
 /** 稟議用の参考資料（見積書の2枚目） */
-function renderReference(quoteNo) {
+function renderReference(quoteNo, terms) {
   const mounts = [...new Set(state.items.map((it) => it.mount))];
   const models = (mount) => [...new Set(state.items.filter((it) => it.mount === mount)
     .map((it) => modelCode(it.mount, it.diameter)))].join('、');
@@ -784,7 +970,7 @@ function renderReference(quoteNo) {
   ];
 
   return `
-    ${watermark()}
+    ${watermark(terms)}
     <header class="q-ref__head">
       <div>
         <p class="q-ref__eyebrow">ご参考資料（見積番号 ${esc(quoteNo)} 添付）</p>
@@ -847,7 +1033,6 @@ function showView(view) {
 
 /* ------------------------------------------------------------------ */
 
-$('provisionalBanner').hidden = !PROVISIONAL;
 // 保存済みのカートがあれば、最後の行を編集中にして開く
 editingId = state.items.at(-1)?.id ?? null;
 buildOptions();

@@ -1,0 +1,392 @@
+/**
+ * Cloudflare Pages Function: Web見積（/quote/）の見積書発行
+ *
+ * 見積書（PDF）を表示する直前に呼ばれる。問い合わせフォーム（contact.js）と同じ方針で:
+ *   1. Turnstile（ボット判定）と入力チェック
+ *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行
+ *   3. お客様へ自動返信（お礼＋見積の控え）を先に送り、成否を記録
+ *   4. customer@ へ管理通知（明細＋自動返信の成否と写し）。これが失敗したら発行失敗として返す
+ *   5. Googleスプレッドシート（GAS）・WordPress共有ポータルへ記録（失敗しても発行は止めない）
+ *
+ * 環境変数（Cloudflare Pages の Settings → Variables）
+ *   RESEND_API_KEY        必須（contact.js と共用）
+ *   TURNSTILE_SECRET_KEY  必須。未設定なら発行を受け付けない（設定漏れで素通りしないように）
+ *   GAS_WEBHOOK_URL       任意（contact.js と共用）
+ *   WP_CONTACT_URL / WP_INGEST_SECRET  任意（contact.js と共用）。共有ポータルの問い合わせ一覧・統計（営業視点／顧客視点）
+ *   WP_DL_URL / WP_DL_SECRET           任意（survey.js と共用）。共有ポータルの統計「資料DL」タブに「Web見積書（PDF）」として記録
+ *   QUOTE_NOTIFY_TO       任意。管理通知の宛先（既定: customer@iwashiro.co.jp）。テスト時に自分宛てへ変える用
+ *   QUOTE_MAIL_DRY_RUN    "1" のときメール・GAS・WPを送らず、送る予定の内容を返す（ローカル確認用。本番では設定しない）
+ * バインディング
+ *   PRICE_STORE           KV。管理画面（/quote/admin/）で登録した価格表。未設定なら _lib/default-prices.js
+ */
+
+import {
+  calculateQuote, validateForQuote, quoteConditions, quoteNotes, formatDate, makeQuoteNo, yen, zoneOf,
+} from '../../scripts/quote/pricing.js';
+import { CONSULT_UNITS, ISSUER } from '../../scripts/quote/master.js';
+import { loadPrices } from '../_lib/prices.js';
+import { sanitize } from '../_lib/quote-input.js';
+
+export { sanitize };
+
+const NOTIFY_TO_DEFAULT = 'customer@iwashiro.co.jp';
+const RESEND_ENDPOINT = 'https://api.resend.com/emails';
+const TURNSTILE_ENDPOINT = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+/** Workers は UTC で動くので、日付は日本時間で扱う */
+export const todayJST = (now = Date.now()) => {
+  const d = new Date(now + 9 * 60 * 60 * 1000);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+};
+const stampJST = (now = Date.now()) => {
+  const d = new Date(now + 9 * 60 * 60 * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+};
+
+/** 前回の見積番号があれば版数を上げる（W261201-ABCD → W261201-ABCD-2 → -3 …） */
+export function nextQuoteNo(prev, today, randomValues) {
+  const m = typeof prev === 'string' && prev.match(/^(W\d{6}-[A-Z2-9]{4})(?:-(\d{1,3}))?$/);
+  if (m) return { quoteNo: `${m[1]}-${Number(m[2] || 1) + 1}`, revised: true };
+  return { quoteNo: makeQuoteNo(today, randomValues), revised: false };
+}
+
+/** メール本文に入れる見積内容（お客様向け・社内向けで共用） */
+export function quoteBlock(state, q, quoteNo, issued, P) {
+  const lines = q.lines.map((l, n) => {
+    const amount = l.amount === null
+      ? `${l.qty}${l.unit}　別途お見積り`
+      : `${l.qty}${l.unit} × ${yen(l.unitPrice)} ＝ ${yen(l.amount)}`;
+    return `${n + 1}. ${l.name}（${l.spec}）\n   ${amount}`;
+  });
+  const conditions = quoteConditions(state, issued, P.paymentTerms);
+  const remarks = state.customer.remarks;
+  return [
+    `見積番号：${quoteNo}`,
+    `発行日：${formatDate(issued)}`,
+    ...conditions.filter(([k]) => k === '有効期限').map(([k, v]) => `${k}：${v}`),
+    '',
+    '【明細】',
+    ...lines,
+    '',
+    `小計（税抜）：${yen(q.subtotal)}`,
+    `消費税（10%）：${yen(q.tax)}`,
+    `お見積金額（税込）：${yen(q.total)}${q.hasPending ? '（「別途お見積り」の項目を除く）' : ''}`,
+    '',
+    '【条件】',
+    ...conditions.filter(([k]) => k !== '有効期限').map(([k, v]) => `${k}：${v}`),
+    '',
+    '【備考】',
+    ...quoteNotes(q).map((n) => `・${n}`),
+    ...(remarks ? ['', '【ご要望】', remarks] : []),
+  ].join('\n');
+}
+
+const SIGNATURE = `─────────────────────────────
+${ISSUER.name}
+${ISSUER.dept}
+TEL: ${ISSUER.tel}（平日 8:30〜17:00）
+Email: ${ISSUER.email}
+https://support-arm.com
+─────────────────────────────`;
+
+/** お客様への自動返信（お礼＋控え） */
+export function customerMail(state, q, quoteNo, issued, P) {
+  const c = state.customer;
+  const test = P.provisional
+    ? '【テスト送信】このメールはテスト版のWeb見積から送信されています。記載の金額は仮価格です。\n\n'
+    : '';
+  const body = `${test}${c.company}${c.dept ? `\n${c.dept}` : ''}
+${c.name} 様
+
+この度はサポートアームのWeb見積をご利用いただき、誠にありがとうございます。
+以下の内容でお見積書を発行いたしましたので、控えとしてお送りいたします。
+
+ご入力内容を確認のうえ、弊社営業より直接ご連絡させていただく場合があります。
+あらかじめご了承ください。
+
+━━━━━━━━ お見積内容（控え） ━━━━━━━━
+${quoteBlock(state, q, quoteNo, issued, P)}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
+・お見積書（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
+
+※ このメールは自動送信されています。
+  本メールへの返信はできませんのでご了承ください。
+  ご不明点がございましたら下記までご連絡ください。
+
+${SIGNATURE}`;
+  return {
+    subject: `${P.provisional ? '【テスト】' : ''}【サポートアーム】お見積書の控え（見積番号 ${quoteNo}）`,
+    text: body,
+  };
+}
+
+/** customer@ への管理通知（明細＋自動返信の成否と写し） */
+export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt }) {
+  const c = state.customer;
+  const flags = [
+    P.provisional ? '【テスト】' : '',
+    q.needsConsult ? `【${CONSULT_UNITS}台以上・要連絡】` : '',
+    q.hasPending ? '【別途見積あり】' : '',
+    revised ? '【再発行】' : '',
+  ].join('');
+  const alerts = [
+    q.needsConsult ? `⚠️ 合計${q.units}台（${CONSULT_UNITS}台以上）。画面上で「直接お電話やフォームからご相談ください」と案内済みです。` : '',
+    q.hasPending ? '⚠️ 「別途お見積り」の項目があります（合計金額に含まれていません）。' : '',
+    revised ? 'ℹ️ 同じお客様が内容を変更して再発行した見積です（番号の末尾が版数）。' : '',
+  ].filter(Boolean);
+  const replyStatus = autoReplySent
+    ? `✅ 自動返信メール：送信済み（宛先: ${c.email} / ${autoReplyAt}）`
+    : `⚠️ 自動返信メール：送信に失敗しました（宛先: ${c.email}）。お手数ですが手動でご連絡ください。`;
+  const text = `サポートアームのWeb見積から見積書が発行されました。
+
+━━━━━━━━ お客様情報 ━━━━━━━━
+■ 会社名: ${c.company}
+■ 部署: ${c.dept || '（未記入）'}
+■ お名前: ${c.name}
+■ メールアドレス: ${c.email}
+■ 電話番号: ${c.tel || '（未記入）'}
+■ 業種・職種: ${c.jobRole}
+■ 見積書の用途: ${c.purpose}
+■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
+${alerts.length ? `\n${alerts.join('\n')}\n` : ''}
+━━━━━━━━ お見積内容 ━━━━━━━━
+${quoteBlock(state, q, quoteNo, issued, P)}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+${replyStatus}
+
+──────── 以下、お客様へ送信した自動返信メールの写し ────────
+
+${autoReply.text}
+──────────────────────────────────────────
+
+このメールは https://support-arm.com/quote/ のWeb見積から自動送信されました。`;
+  return {
+    subject: `${flags}【サポートアーム】Web見積発行 ${quoteNo} - ${c.company}様（計${q.units}台・${yen(q.total)}）`,
+    text,
+  };
+}
+
+async function verifyTurnstile(secret, token, ip) {
+  const form = new FormData();
+  form.append('secret', secret);
+  form.append('response', token);
+  if (ip) form.append('remoteip', ip);
+  try {
+    const res = await fetch(TURNSTILE_ENDPOINT, { method: 'POST', body: form });
+    const data = await res.json();
+    return data.success === true;
+  } catch (e) {
+    console.error('Turnstile verify error:', e);
+    return false;
+  }
+}
+
+export async function onRequestPost(context) {
+  const { env, request } = context;
+  const dryRun = env.QUOTE_MAIL_DRY_RUN === '1';
+  const outbox = [];
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ success: false, error: '送信内容を読み取れませんでした。' }, 400);
+  }
+
+  // 隠し入力欄（人には見えない）に値が入っていたらボットとみなす
+  if (body.website) return json({ success: false, error: '送信できませんでした。' }, 400);
+
+  // --- 1. Turnstile ---
+  if (!env.TURNSTILE_SECRET_KEY) {
+    console.error('TURNSTILE_SECRET_KEY is not set');
+    return json({ success: false, error: '送信設定にエラーがあります。お電話にてお問い合わせください。' }, 500);
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  if (!body.turnstileToken || !(await verifyTurnstile(env.TURNSTILE_SECRET_KEY, body.turnstileToken, ip))) {
+    return json({ success: false, error: 'ボット判定の確認に失敗しました。お手数ですが、もう一度お試しください。', retryTurnstile: true }, 403);
+  }
+
+  // --- 2. 入力チェックと再計算 ---
+  const issued = todayJST();
+  const state = sanitize(body, issued);
+  const errors = validateForQuote(state);
+  if (errors.length) return json({ success: false, error: errors[0].message, errors }, 400);
+
+  const { table: P } = await loadPrices(env);
+  const q = calculateQuote(state, P);
+  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)));
+
+  if (!dryRun && !env.RESEND_API_KEY) {
+    console.error('RESEND_API_KEY is not set');
+    return json({ success: false, error: '送信設定にエラーがあります。お電話にてお問い合わせください。' }, 500);
+  }
+
+  const send = async (mail) => {
+    if (dryRun) {
+      outbox.push(mail);
+      return true;
+    }
+    try {
+      const res = await fetch(RESEND_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.RESEND_API_KEY}` },
+        body: JSON.stringify(mail),
+      });
+      if (!res.ok) console.error('Resend error:', res.status, await res.text());
+      return res.ok;
+    } catch (e) {
+      console.error('Resend error:', e);
+      return false;
+    }
+  };
+
+  // --- 3. お客様へ自動返信（先に送って成否を記録） ---
+  const autoReply = customerMail(state, q, quoteNo, issued, P);
+  const autoReplySent = await send({
+    from: 'サポートアーム 岩代工業 <noreply@support-arm.com>',
+    to: [state.customer.email],
+    subject: autoReply.subject,
+    text: autoReply.text,
+  });
+  const autoReplyAt = autoReplySent ? stampJST() : '';
+
+  // --- 4. customer@ へ管理通知（最重要。失敗したら発行失敗） ---
+  const admin = adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt });
+  const adminSent = await send({
+    from: 'サポートアーム Web見積 <noreply@support-arm.com>',
+    to: [env.QUOTE_NOTIFY_TO || NOTIFY_TO_DEFAULT],
+    reply_to: state.customer.email,
+    subject: admin.subject,
+    text: admin.text,
+  });
+  if (!adminSent) {
+    return json({ success: false, error: '送信に失敗しました。お手数ですが、もう一度お試しいただくか、お電話（03-3756-1511）にてお問い合わせください。' }, 500);
+  }
+
+  // --- 5. 記録（失敗しても発行は止めない） ---
+  const c = state.customer;
+  const zone = zoneOf(state.delivery.prefecture);
+  const itemsText = q.lines.map((l) => `${l.name} ×${l.qty}${l.amount === null ? '（別途見積）' : ''}`).join(' / ');
+  const gasPayload = {
+    type: 'quote',
+    site: 'support-arm',
+    quote_no: quoteNo,
+    revised: revised ? '再発行' : '',
+    company: c.company,
+    dept: c.dept,
+    name: c.name,
+    email: c.email,
+    phone: c.tel,
+    job_role: c.jobRole,
+    purpose: c.purpose,
+    items: itemsText,
+    units: q.units,
+    subtotal: q.subtotal,
+    total: q.total,
+    has_pending: q.hasPending ? 'あり' : '',
+    needs_consult: q.needsConsult ? `${CONSULT_UNITS}台以上` : '',
+    prefecture: `${state.delivery.prefecture}（${zone.label}）`,
+    delivery_method: state.delivery.method === 'pickup' ? '工場引取り' : '配送',
+    install: state.install.mode === 'request' ? '取付工事依頼' : 'セルフ',
+    timing: quoteConditions(state, issued, P.paymentTerms).find(([k]) => k === '納品希望時期')[1],
+    remarks: c.remarks,
+    attach_ref: state.attachRef ? 'あり' : 'なし',
+    auto_reply_sent: autoReplySent ? 'sent' : 'failed',
+  };
+  const wpPayload = {
+    record_only: 1,
+    source: 'support-arm',
+    company: c.company,
+    name: c.name,
+    email: c.email,
+    phone: c.tel,
+    inquiry_type: 'Web見積',
+    message: `見積番号 ${quoteNo}／用途: ${c.purpose}／${itemsText}／合計（税込）${yen(q.total)}${c.remarks ? `／ご要望: ${c.remarks}` : ''}`.slice(0, 2000),
+    contact_job_role: c.jobRole,
+    source_url: 'https://support-arm.com/quote/',
+    auto_reply_sent: autoReplySent ? 1 : 0,
+  };
+
+  // 共有ポータルの統計「資料DL」タブ用（見積書PDFの発行を資料DLの1件として数える）。
+  // 既存の資料DL（survey.js）と同じく個人情報は送らない。WP_DL_SECRET が無ければ送らない
+  const unitsByModel = {};
+  for (const it of state.items) {
+    const key = `${it.mount === 'wall' ? 'SAK' : 'SAT'}${it.diameter}`;
+    unitsByModel[key] = (unitsByModel[key] || 0) + it.qty;
+  }
+  const dlPayload = {
+    site: 'support-arm',
+    document: 'Web見積書（PDF）',
+    job_role: c.jobRole,
+    answers: {
+      見積書の用途: c.purpose,
+      合計台数: `${q.units}台${q.needsConsult ? `（${CONSULT_UNITS}台以上）` : ''}`,
+      構成: Object.entries(unitsByModel).map(([k, n]) => `${k}×${n}`),
+      取付: state.install.mode === 'request' ? '取付工事依頼' : 'セルフ',
+      納入エリア: zone.label,
+      別途見積: q.hasPending ? 'あり' : 'なし',
+      発行: revised ? '再発行' : '新規',
+    },
+    free_text: '',
+    page: 'https://support-arm.com/quote/',
+  };
+
+  if (dryRun) {
+    outbox.push({ gas: gasPayload }, { wp: wpPayload }, { dl: dlPayload });
+  } else {
+    if (env.WP_DL_SECRET) {
+      try {
+        await fetch(env.WP_DL_URL || 'https://iwashiro.co.jp/wp/wp-json/iwashiro-portal/v1/dl-lead', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Iwashiro-Dl-Secret': env.WP_DL_SECRET },
+          body: JSON.stringify(dlPayload),
+        });
+      } catch (e) {
+        console.error('WP dl-lead write error:', e);
+      }
+    }
+    if (env.GAS_WEBHOOK_URL) {
+      try {
+        await fetch(env.GAS_WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(gasPayload),
+        });
+      } catch (e) {
+        console.error('GAS write error:', e);
+      }
+    }
+    const wpUrl = env.WP_CONTACT_URL || 'https://iwashiro.co.jp/wp/wp-json/iwashiro/v1/contact';
+    const wpSecret = env.WP_INGEST_SECRET || '';
+    try {
+      await fetch(wpUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(wpSecret ? { 'X-Iwashiro-Token': wpSecret } : {}) },
+        body: JSON.stringify(wpPayload),
+      });
+    } catch (e) {
+      console.error('WP record_only write error:', e);
+    }
+  }
+
+  return json({
+    success: true,
+    quoteNo,
+    revised,
+    issued,
+    quote: q,
+    // 見積書の描画に使う価格表の設定（金額そのものは q に入っている）
+    terms: { provisional: P.provisional, paymentTerms: P.paymentTerms, invoiceRegNo: P.invoiceRegNo },
+    autoReplySent,
+    ...(dryRun ? { dryRun: true, outbox } : {}),
+  });
+}

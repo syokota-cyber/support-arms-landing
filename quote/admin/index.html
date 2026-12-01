@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>価格表の管理（社内用）｜サポートアーム Web見積</title>
+  <link rel="icon" href="/assets/images/company/support-arm-favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/quote.css?v=20261201n">
+  <link rel="stylesheet" href="/styles/quote-admin.css?v=20261201d">
+</head>
+<body class="a-body">
+
+  <header class="q-header">
+    <div class="q-container q-header__inner">
+      <a href="/quote/" class="q-header__logo">
+        <span class="q-header__company">岩代工業株式会社</span>
+        <span class="q-header__product">サポートアーム</span>
+      </a>
+      <span class="q-header__title a-badge">価格表の管理（社内用）</span>
+      <button type="button" class="q-link a-logout" id="logoutBtn" hidden>この画面を閉じる（合言葉を消去）</button>
+    </div>
+  </header>
+
+  <main class="q-container a-main">
+
+    <!-- 合言葉 -->
+    <section class="q-step a-login" id="loginView">
+      <h1 class="a-title">価格表の管理</h1>
+      <p class="a-lead">Web見積で使う価格表を登録・変更する社内用の画面です。管理用の合言葉を入力してください。</p>
+      <form id="loginForm" class="a-login__form">
+        <label class="q-field__label" for="tokenInput">合言葉</label>
+        <input type="password" id="tokenInput" class="q-input" autocomplete="current-password" required>
+        <button type="submit" class="q-btn q-btn--primary">開く</button>
+      </form>
+      <p class="a-error" id="loginError" role="alert"></p>
+    </section>
+
+    <div id="adminView" hidden>
+      <!-- いまの状態 -->
+      <section class="q-step a-status" aria-labelledby="h-status">
+        <h1 class="a-title" id="h-status">価格表の管理</h1>
+        <div class="a-status__grid" id="statusBox"></div>
+        <div class="a-dummy" id="dummyNotice" hidden>
+          <strong>いま本番で使っている価格は仮価格（ダミー）です。</strong>
+          Web見積には「テスト版」と表示されています。下の「記入用シート」をダウンロードして社内の担当者に正しい価格を記入してもらい、そのファイルをアップロードしてから「正式価格として公開する」で反映してください。
+        </div>
+        <p class="a-warn" id="storageWarn" hidden>保存先（Cloudflare KV：PRICE_STORE）がサーバーに設定されていないため、価格表を本番に反映できません。設定後にもう一度開いてください。</p>
+      </section>
+
+      <!-- 1・2 ダウンロードとアップロード -->
+      <section class="q-step" aria-labelledby="h-csv">
+        <h2 class="q-step__title" id="h-csv"><span class="q-step__num">1</span>Excelで価格を記入・改定する</h2>
+        <div class="a-modes">
+          <div class="a-mode a-mode--fill">
+            <h3>正式な価格を記入してもらう<small>初めての登録・全面的な見直し</small></h3>
+            <p>今の価格は載せず、全項目を空欄から記入する用紙です。項目ごとに「何の金額か」の説明と、エリアに含まれる都道府県の一覧が付いています。記入漏れがあると取り込めないので、ダミーの価格が残りません。</p>
+            <button type="button" class="q-btn q-btn--primary" id="downloadFillBtn">記入用シートをダウンロード（.xlsx）</button>
+          </div>
+          <div class="a-mode">
+            <h3>今の価格を一部だけ変える<small>価格改定・値上げ</small></h3>
+            <p>今の価格が入った雛形です。変える項目だけ「新しい価格」に金額を入れるか、「改定率（%）」に 3 や 3% と入れます（100円単位で計算）。空欄の行は今のままです。</p>
+            <div class="a-downloads">
+              <button type="button" class="q-btn q-btn--ghost" id="downloadXlsxBtn">改定用の雛形をダウンロード（.xlsx）</button>
+              <button type="button" class="q-link" id="downloadBtn">CSVでダウンロード</button>
+            </div>
+          </div>
+        </div>
+        <div class="a-csv">
+          <label class="a-drop" id="dropZone">
+            <input type="file" id="fileInput" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+            <span class="a-drop__title">編集したファイルをアップロード</span>
+            <span class="a-drop__desc">.xlsx または .csv をここにドラッグするか、クリックして選択</span>
+          </label>
+        </div>
+        <ul class="a-errors" id="csvErrors" aria-live="polite"></ul>
+        <p class="a-ok" id="csvOk" role="status"></p>
+      </section>
+
+      <!-- 表で確認・直接編集 -->
+      <section class="q-step" aria-labelledby="h-table">
+        <h2 class="q-step__title" id="h-table"><span class="q-step__num">2</span>新しい価格表を確認する</h2>
+        <p class="q-hint">アップロードした内容が「新しい値」に入ります。この表で直接直すこともできます。変更した項目は色が付きます。金額はすべて税抜です。</p>
+        <details class="a-bulk">
+          <summary>一括改定（区分ごとに改定率をまとめて当てる）</summary>
+          <div class="a-bulk__body">
+            <div class="a-bulk__groups" id="bulkGroups"></div>
+            <label class="a-bulk__field">改定率 <input type="text" id="bulkRate" class="q-input" placeholder="例: 3（＝3%値上げ）、-2" inputmode="decimal"> %</label>
+            <label class="a-bulk__field">丸め
+              <select id="bulkRound" class="q-input">
+                <option value="1">1円単位</option><option value="10">10円単位</option>
+                <option value="100" selected>100円単位</option><option value="1000">1,000円単位</option>
+              </select>
+            </label>
+            <button type="button" class="q-btn q-btn--ghost" id="bulkApplyBtn">表に当てる</button>
+            <p class="q-hint">本番の価格（「本番の値」列）を元に計算し、「新しい値」に入れます。「別途」の項目は変わりません。</p>
+          </div>
+        </details>
+        <div class="a-table-wrap">
+          <table class="a-table" id="priceTable">
+            <thead><tr><th>区分</th><th>項目</th><th class="r">本番の値</th><th class="r">新しい値</th><th>入力のしかた</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 反映 -->
+      <section class="q-step" aria-labelledby="h-apply">
+        <h2 class="q-step__title" id="h-apply"><span class="q-step__num">3</span>変更点を確認して本番に反映する</h2>
+        <div id="diffBox" class="a-diff"></div>
+        <label class="a-publish" id="publishField">
+          <input type="checkbox" id="publishInput">
+          <span>
+            <strong>正式価格として公開する</strong>
+            <small>チェックを入れると、Web見積の「テスト版」表示、見積書の透かし、メールの【テスト】表記が消えます。ダミー価格のあいだはチェックしないでください。</small>
+          </span>
+        </label>
+        <div class="q-field">
+          <label class="q-field__label" for="noteInput">メモ（履歴に残ります）</label>
+          <input type="text" id="noteInput" class="q-input" maxlength="200" placeholder="例: 2027年4月 価格改定／正式価格に切り替え">
+        </div>
+        <ul class="a-errors" id="applyErrors" aria-live="polite"></ul>
+        <div class="a-actions">
+          <button type="button" class="q-btn q-btn--ghost" id="resetBtn">変更を取り消す</button>
+          <button type="button" class="q-btn q-btn--primary" id="applyBtn" disabled>本番に反映する</button>
+        </div>
+      </section>
+
+      <!-- 履歴 -->
+      <section class="q-step" aria-labelledby="h-history">
+        <h2 class="q-step__title" id="h-history">これまでの版</h2>
+        <p class="q-hint">「この版を読み込む」で表に入れ、上の「本番に反映する」で戻せます。</p>
+        <ul class="a-history" id="historyList"></ul>
+      </section>
+    </div>
+  </main>
+
+  <!-- 反映の確認 -->
+  <dialog class="q-dialog a-confirm" id="confirmDialog" aria-labelledby="confirmTitle">
+    <div class="q-dialog__head"><h2 id="confirmTitle">本番に反映しますか？</h2></div>
+    <div class="a-confirm__body">
+      <p>反映すると、Web見積の画面・見積書・控えメールにすぐ新しい価格表が使われます。</p>
+      <p id="confirmSummary" class="a-confirm__summary"></p>
+    </div>
+    <div class="q-dialog__foot a-actions">
+      <button type="button" class="q-btn q-btn--ghost" data-confirm="no">やめる</button>
+      <button type="button" class="q-btn q-btn--primary" data-confirm="yes">反映する</button>
+    </div>
+  </dialog>
+
+  <div class="a-toast" id="toast" role="status" hidden></div>
+
+  <script type="module" src="/scripts/quote/admin.js?v=20261201e"></script>
+</body>
+</html>
