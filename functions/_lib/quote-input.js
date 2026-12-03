@@ -42,6 +42,7 @@ export function sanitize(body, today) {
     customer: {
       company: str(c.company), dept: str(c.dept), name: str(c.name), email: str(c.email),
       tel: str(c.tel), jobRole: str(c.jobRole), purpose: str(c.purpose), remarks: str(c.remarks),
+      address: str(c.address), deliveryAddress: str(c.deliveryAddress),
     },
     attachRef: !!body.attachRef,
   };

@@ -23,6 +23,7 @@ const body = (o = {}) => ({
   customer: {
     company: '株式会社テスト', dept: '生産技術部', name: '山田 太郎', email: 'yamada@example.co.jp',
     tel: '03-0000-0000', jobRole: '設備会社', purpose: '社内稟議用', remarks: '3か所に設置予定',
+    address: '〒530-0001 大阪府大阪市北区梅田1-1-1', deliveryAddress: '大阪府堺市堺区1-2-3 第2工場',
   },
   attachRef: true,
   ...o,
@@ -94,11 +95,11 @@ test('発行成功：お客様へ控え、customer@ へ通知と控え、GAS・W
   assert.match(admin.text, /以下、お客様へ送信した自動返信メールの写し/);
   assert.ok(admin.text.includes(customer.text), '自動返信の写しが付いている');
 
-  // 「見積書を作成する」は見積書だけ。注文書・請求書は出さず、「注文する」を案内する
+  // 「見積書を発行する」は見積書だけ。注文書・請求書は出さず、「注文書・請求書を発行する」を案内する
   assert.equal(data.kind, 'quote');
   assert.equal(data.invoice, null);
   assert.match(customer.text, /お見積書を発行いたしました/);
-  assert.match(customer.text, /「注文する」から注文書・請求書を発行できます/);
+  assert.match(customer.text, /「注文書・請求書を発行する」ボタンから、注文書・請求書を発行できます/);
   assert.ok(!customer.text.includes('請求番号') && !customer.text.includes('振込先'));
   assert.match(admin.text, /■ 発行した帳票: 見積書\n/);
   assert.ok(!admin.subject.includes('注文書'));
@@ -119,7 +120,7 @@ test('発行成功：お客様へ控え、customer@ へ通知と控え、GAS・W
   assert.ok(!JSON.stringify(dl).includes('yamada') && !JSON.stringify(dl).includes('株式会社テスト'), '会社名・メールは含めない');
 });
 
-test('「注文する」：見積書・注文書・請求書を発行。請求番号は見積番号に対応し、振込期限・振込先をメールにも記載', async () => {
+test('「注文書・請求書を発行する」：見積書・注文書・請求書を発行。請求番号は見積番号に対応し、振込期限・振込先をメールにも記載', async () => {
   const data = await (await post(body({ kind: 'order' }))).json();
   assert.equal(data.success, true);
   assert.equal(data.kind, 'order');
@@ -136,10 +137,14 @@ test('「注文する」：見積書・注文書・請求書を発行。請求�
   assert.match(admin.subject, /【注文書発行】.*Web注文書発行/);
   assert.match(admin.text, new RegExp(`■ 発行した帳票: 見積書・注文書・請求書（請求番号 ${data.invoice.no}`));
   assert.match(admin.text, /押印済みの注文書の到着と、振込期限までの入金を確認/);
+  assert.match(admin.text, /■ 所在地: 〒530-0001 大阪府大阪市北区梅田1-1-1/);
+  assert.match(admin.text, /■ 納入先住所: 大阪府堺市堺区1-2-3 第2工場/);
+  assert.match(admin.text, /■ 見積書の用途: 注文（注文書・請求書）/, '注文では用途を聞かず、記録上は「注文」');
   const gas = JSON.parse(calls.find((c) => c.url === ENV.GAS_WEBHOOK_URL).body);
   assert.equal(gas.kind, '注文書・請求書');
   assert.equal(gas.invoice_no, data.invoice.no);
   assert.match(gas.payment_due, /^\d{4}年\d{1,2}月\d{1,2}日$/);
+  assert.equal(gas.delivery_address, '大阪府堺市堺区1-2-3 第2工場');
   assert.equal(JSON.parse(calls.find((c) => c.url.includes('/dl-lead')).body).document, 'Web注文書・請求書（PDF）');
 });
 
@@ -222,4 +227,26 @@ test('QUOTE_MAIL_DRY_RUN=1 ではメール・GAS・WPを送らず、送る予定
   assert.equal(data.dryRun, true);
   assert.equal(data.outbox.filter((m) => m.subject).length, 2);
   assert.ok(calls.every((c) => c.url.includes('turnstile')), 'Turnstile 以外には通信しない');
+});
+
+test('注文では電話番号・所在地・納入先住所が必須（用途は不要）。納入先は配送先の都道府県と合っていること', async () => {
+  const c = body().customer;
+  const order = (customer, o = {}) => post(body({ kind: 'order', customer: { ...c, ...customer }, ...o }));
+  for (const [customer, msg] of [
+    [{ tel: '' }, /電話番号/],
+    [{ address: '' }, /所在地/],
+    [{ deliveryAddress: '' }, /納入先住所を入力/],
+    [{ deliveryAddress: '〒100-0001 東京都千代田区1-1' }, /「大阪府」の住所/],
+  ]) {
+    const res = await order(customer);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, msg);
+  }
+  // 郵便番号から書いても、都道府県が合っていればよい。用途は空でもよい
+  assert.equal((await order({ deliveryAddress: '〒590-0001 大阪府堺市1-1', purpose: '' })).status, 200);
+  // 工場引取り＋お客様取付なら、納入先住所は不要
+  assert.equal((await order({ deliveryAddress: '' }, { delivery: { prefecture: '大阪府', method: 'pickup', remote: false } })).status, 200);
+  // 見積書だけなら、電話番号・住所は不要（用途は必須）
+  assert.equal((await post(body({ customer: { ...c, tel: '', address: '', deliveryAddress: '' } }))).status, 200);
+  assert.equal((await post(body({ customer: { ...c, purpose: '' } }))).status, 400);
 });

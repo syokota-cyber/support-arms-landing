@@ -2,8 +2,8 @@
  * Cloudflare Pages Function: Web見積（/quote/）の見積書・注文書・請求書の発行
  *
  * 帳票（PDF）を表示する直前に呼ばれる。kind で発行するものが変わる:
- *   'quote'（既定）… 見積書だけ（「見積書を作成する」）
- *   'order'        … 見積書・注文書・請求書（「注文する」）。金額が確定していないと受け付けない
+ *   'quote'（既定）… 見積書だけ（「見積書を発行する」）
+ *   'order'        … 見積書・注文書・請求書（「注文書・請求書を発行する」）。金額が確定していないと受け付けない
  * 問い合わせフォーム（contact.js）と同じ方針で:
  *   1. Turnstile（ボット判定）と入力チェック
  *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行。
@@ -161,7 +161,7 @@ ${invoice ? `${paymentBlock(q, invoice, P)}
 
 ` : ''}・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
 ・${invoice ? 'お見積書・注文書・請求書' : 'お見積書'}（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
-${invoice ? '' : `・ご注文の際は、Web見積の「注文する」から注文書・請求書を発行できます（金額が確定している場合）。
+${invoice ? '' : `・ご注文の際は、Web見積の「注文書・請求書を発行する」ボタンから、注文書・請求書を発行できます（金額が確定している場合）。
 `}
 
 ※ このメールは自動送信されています。
@@ -206,7 +206,9 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
 ■ 電話番号: ${c.tel || '（未記入）'}
 ■ 業種・職種: ${c.jobRole}
 ■ 見積書の用途: ${c.purpose}
-■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
+${invoice ? `■ 所在地: ${c.address}
+■ 納入先住所: ${c.deliveryAddress || '（工場引取り）'}
+` : ''}■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
 ■ 発行した帳票: ${invoice
     ? `見積書・注文書・請求書（請求番号 ${invoice.no}／振込期限 ${formatDate(invoice.due)}）`
     : '見積書'}
@@ -272,10 +274,12 @@ export async function onRequestPost(context) {
   // --- 2. 入力チェックと再計算 ---
   const issued = todayJST();
   const state = sanitize(body, issued);
-  const errors = validateForQuote(state);
+  const kind = body.kind === 'order' ? 'order' : 'quote';
+  const errors = validateForQuote(state, kind);
   if (errors.length) return json({ success: false, error: errors[0].message, errors }, 400);
 
-  const kind = body.kind === 'order' ? 'order' : 'quote';
+  // 注文では「見積書の用途」を聞かない（記録上の用途は「注文」）
+  if (kind === 'order') state.customer.purpose = '注文（注文書・請求書）';
   const { table: P } = await loadPrices(env);
   const q = calculateQuote(state, P);
   // 注文は金額が確定しているときだけ（画面でも止めているが、ここでも確かめる）
@@ -365,6 +369,8 @@ export async function onRequestPost(context) {
     install: state.install.mode === 'request' ? '取付工事依頼' : 'セルフ',
     timing: quoteConditions(state, issued, P.paymentTerms).find(([k]) => k === '納品希望時期')[1],
     remarks: c.remarks,
+    address: c.address,
+    delivery_address: c.deliveryAddress,
     attach_ref: state.attachRef ? 'あり' : 'なし',
     auto_reply_sent: autoReplySent ? 'sent' : 'failed',
     invoice_no: invoice ? invoice.no : '',

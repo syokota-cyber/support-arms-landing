@@ -255,7 +255,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const URL_RE = /https?:\/\/|www\./i;
 
 /** 文字数の上限（問い合わせフォームの考え方に合わせる） */
-export const LIMITS = { company: 80, dept: 80, name: 40, email: 120, tel: 20, remarks: 300 };
+export const LIMITS = { company: 80, dept: 80, name: 40, email: 120, tel: 20, remarks: 300, address: 120, deliveryAddress: 120 };
+
+/** 注文のとき納入先住所が要るか（工場引取りでお客様取付なら、納入先がないので不要） */
+export const needsDeliveryAddress = (state) => !(state.delivery?.method === 'pickup' && state.install?.mode !== 'request');
+
+/** 住所の先頭の郵便番号（〒123-4567）を除く */
+const stripPostal = (s) => s.replace(/^〒?\s*\d{3}-?\d{4}\s*/, '');
 
 /** カートの中身のチェック（見積書の登録画面を開く前） */
 export function validateCart(state) {
@@ -269,8 +275,11 @@ export function validateCart(state) {
   return errors;
 }
 
-/** 見積書の発行時に登録してもらう情報のチェック（画面とサーバーで共用） */
-export function validateCustomer(c = {}) {
+/**
+ * 帳票の発行時に登録してもらう情報のチェック（画面とサーバーで共用）
+ * kind 'quote'：見積書の用途が必須 / 'order'：電話番号・所在地・納入先住所が必須（用途は聞かない）
+ */
+export function validateCustomer(c = {}, { kind = 'quote', state = {} } = {}) {
   const errors = [];
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
   if (!str(c.company)) errors.push({ field: 'company', message: '会社名を入力してください。' });
@@ -280,20 +289,34 @@ export function validateCustomer(c = {}) {
   } else if (!EMAIL_RE.test(str(c.email))) {
     errors.push({ field: 'email', message: 'メールアドレスの形式をご確認ください。' });
   }
+  if (kind === 'order') {
+    if (!str(c.tel)) errors.push({ field: 'tel', message: 'ご注文の際は電話番号を入力してください（納品日程のご連絡に使います）。' });
+    if (!str(c.address)) errors.push({ field: 'address', message: '所在地（ご住所）を入力してください。' });
+    if (needsDeliveryAddress(state)) {
+      const pref = state.delivery?.prefecture || '';
+      const addr = stripPostal(str(c.deliveryAddress));
+      if (!addr) {
+        errors.push({ field: 'deliveryAddress', message: '納入先住所を入力してください。' });
+      } else if (pref && !addr.startsWith(pref)) {
+        // 運賃・出張費は配送先の都道府県で計算しているので、食い違うと金額が合わなくなる
+        errors.push({ field: 'deliveryAddress', message: `納入先住所は、配送先で選んだ「${pref}」の住所を入力してください（運賃・出張費は都道府県で計算しています）。` });
+      }
+    }
+  }
   if (!JOB_ROLES.includes(c.jobRole)) errors.push({ field: 'jobRole', message: '業種・職種を選んでください。' });
-  if (!QUOTE_PURPOSES.includes(c.purpose)) errors.push({ field: 'purpose', message: '見積書の用途を選んでください。' });
+  if (kind === 'quote' && !QUOTE_PURPOSES.includes(c.purpose)) errors.push({ field: 'purpose', message: '見積書の用途を選んでください。' });
   for (const [k, max] of Object.entries(LIMITS)) {
     if (str(c[k]).length > max) errors.push({ field: k, message: `${max}文字以内で入力してください。` });
   }
   // 迷惑送信対策：問い合わせフォームと同じく、URLを含む送信は受け付けない
-  if (['company', 'dept', 'name', 'remarks'].some((k) => URL_RE.test(str(c[k])))) {
+  if (['company', 'dept', 'name', 'remarks', 'address', 'deliveryAddress'].some((k) => URL_RE.test(str(c[k])))) {
     errors.push({ field: 'remarks', message: 'URLを含む送信はできません。' });
   }
   return errors;
 }
 
-/** 見積書の発行に必要なすべてのチェック */
-export const validateForQuote = (state) => [...validateCart(state), ...validateCustomer(state.customer)];
+/** 帳票の発行に必要なすべてのチェック */
+export const validateForQuote = (state, kind = 'quote') => [...validateCart(state), ...validateCustomer(state.customer, { kind, state })];
 
 /* ------------------------------------------------------------------
  * 表示用

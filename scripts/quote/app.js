@@ -2,8 +2,8 @@
  * Web見積 画面制御
  * 構成・カートはブラウザ内で完結。帳票の表示（PDF保存）の直前に最低限の登録をしてもらい、
  * /api/quote（functions/api/quote.js）で再計算・見積番号の発行・控えメール・customer@ への通知を行う。
- * 「見積書を作成する」は見積書（＋任意で稟議用の参考資料）だけ、
- * 「注文する」は見積書・注文書・請求書の3点セットを発行する。注文は金額が確定しているとき（別途お見積り・10台以上の相談がない）だけ。
+ * 「見積書を発行する」は見積書（＋任意で稟議用の参考資料）だけ、
+ * 「注文書・請求書を発行する」は見積書・注文書・請求書の3点セットを発行する。注文は金額が確定しているとき（別途お見積り・10台以上の相談がない）だけ。
  */
 
 import {
@@ -13,7 +13,7 @@ import {
 import {
   totalUnits, modelCode, sameConfig, normalizeQty, zoneOf,
   deliveryPeriods, timingLabel, validateCart, validateCustomer, quoteConditions, quoteNotes,
-  formatDate, yen, invoiceSkipReason, canInvoice, ORDER_RETURN,
+  formatDate, yen, invoiceSkipReason, canInvoice, ORDER_RETURN, needsDeliveryAddress,
 } from './pricing.js';
 import { TURNSTILE_SITE_KEY } from './config.js';
 import {
@@ -52,7 +52,10 @@ const defaultState = () => ({
   delivery: { prefecture: '', method: 'ship', remote: false },
   install: { mode: 'self', highWork: false },
   timing: { kind: 'asap', period: '' },
-  customer: { company: '', dept: '', name: '', email: '', tel: '', jobRole: '', purpose: '', remarks: '' },
+  customer: {
+    company: '', dept: '', name: '', email: '', tel: '', jobRole: '', purpose: '', remarks: '',
+    address: '', deliveryAddress: '', // 注文のときだけ使う
+  },
   attachRef: true,
 });
 
@@ -495,7 +498,7 @@ function renderSummary() {
   renderOrderButton();
 }
 
-/** 「注文する」を押せない理由（金額が確定していない）。計算結果がまだなら空（サーバーでも確かめる） */
+/** 「注文書・請求書を発行する」を押せない理由（金額が確定していない）。計算結果がまだなら空（サーバーでも確かめる） */
 function orderBlockReason() {
   if (!pricedFresh() || state.items.length === 0) return '';
   const q = priced.data.quote;
@@ -647,7 +650,7 @@ function bindEvents() {
     document.querySelector(`.q-cart__item[data-id="${CSS.escape(id)}"]`)?.classList.add('is-added');
   });
 
-  // 「見積書を作成する」「注文する」→ カートを確認してから登録ダイアログを開く
+  // 「見積書を発行する」「注文書・請求書を発行する」→ カートを確認してから登録ダイアログを開く
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     openIssue('quote');
@@ -740,7 +743,7 @@ let issuing = false;
 /** 一度送信したら、以降は入力のたびに登録欄のエラー表示を更新する */
 let issueValidationShown = false;
 const refreshIssueErrors = () => {
-  if (issueValidationShown) showIssueErrors(validateCustomer(issuePayload().customer), { scroll: false });
+  if (issueValidationShown) showIssueErrors(validateCustomer(issuePayload().customer, { kind: issueKind, state }), { scroll: false });
 };
 
 /** Turnstile は非同期で読み込まれるので、使えるようになるまで待ってから描画する */
@@ -763,13 +766,15 @@ let issueKind = 'quote';
 const ISSUE_TEXT = {
   quote: {
     title: '見積書の発行',
-    lead: '見積書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。',
+    lead: 'ご登録いただくと、見積書を画面に表示します。そこからPDF保存・印刷ができます。ご登録のメールアドレスに見積内容の控えをお送りします。',
     submit: '登録して見積書を発行',
+    remarks: 'ご要望・備考（任意・見積書に記載されます）',
   },
   order: {
     title: 'ご注文（注文書・請求書の発行）',
-    lead: '見積書・注文書・請求書（PDF）をまとめて発行します。以下のご登録が必要です。ご登録のメールアドレスに控えをお送りします。',
+    lead: 'ご登録いただくと、見積書・注文書・請求書を画面に表示します。そこからPDF保存・印刷ができます。ご登録のメールアドレスに控えをお送りします。',
     submit: '登録して注文書・請求書を発行',
+    remarks: 'ご要望・備考（任意・見積書と注文書に記載されます）',
   },
 };
 
@@ -786,6 +791,18 @@ function openIssue(kind) {
   $('issueOrderFlow').hidden = kind !== 'order';
   // 稟議用の参考資料は見積書だけのとき（注文の段階では稟議は済んでいる）
   $('attachRefField').hidden = kind === 'order';
+  $('remarksLabel').textContent = t.remarks;
+  // 注文のときだけ：電話番号・所在地・納入先住所が必須。見積書の用途は聞かない
+  const isOrder = kind === 'order';
+  $('telReq').hidden = !isOrder;
+  $('orderFields').hidden = !isOrder;
+  $('purposeField').hidden = isOrder;
+  const needDelivery = needsDeliveryAddress(state);
+  $('deliveryAddressField').hidden = !needDelivery;
+  const pref = state.delivery.prefecture;
+  $('deliveryAddress').placeholder = `例: 〒000-0000 ${pref}〇〇市〇〇町1-2-3`;
+  $('deliveryAddressHint').textContent = `配送先で選んだ「${pref}」の住所（工場・設置場所など）を入力してください。`;
+  issueValidationShown = false;
   showIssueErrors([]);
   $('issueDialog').showModal();
   renderTurnstile();
@@ -798,6 +815,7 @@ function showIssueErrors(errors, { scroll = true } = {}) {
   const fieldEl = {
     company: $('company'), dept: $('dept'), name: $('name'), email: $('email'), tel: $('tel'),
     remarks: $('remarks'), jobRole: $('jobRoleField'), purpose: $('purposeField'),
+    address: $('address'), deliveryAddress: $('deliveryAddress'),
   };
   for (const e of errors) fieldEl[e.field]?.classList.add('is-invalid');
   if (scroll && errors.length) $('issueErrors').scrollIntoView({ block: 'nearest' });
@@ -827,6 +845,12 @@ function bindIssueDialog() {
     e.preventDefault();
     submitIssue();
   });
+  $('sameAddressBtn').addEventListener('click', () => {
+    $('deliveryAddress').value = $('address').value;
+    state.customer.deliveryAddress = $('address').value;
+    save();
+    refreshIssueErrors();
+  });
   dialog.addEventListener('click', (e) => {
     if (issuing) return;
     if (e.target === dialog || e.target.closest('[data-close-issue]')) dialog.close();
@@ -845,8 +869,19 @@ const issuePayload = () => ({
   kind: issueKind,
 });
 
-/** 同じ内容かどうかの比較に使う値（発行の種類・参考資料の有無は含めない） */
-const contentHash = ({ kind, attachRef, ...content }) => JSON.stringify(content);
+/** 注文のときだけ使う登録項目（見積書には載らない） */
+const ORDER_ONLY_FIELDS = ['tel', 'purpose', 'address', 'deliveryAddress'];
+
+/**
+ * 見積の内容が同じかどうかの比較に使う値（発行の種類・参考資料の有無・注文だけの登録項目は含めない）。
+ * 見積書だけ発行したあとで、電話番号や住所を足して注文しても「同じ見積」とみなす
+ */
+const contentHash = ({ kind, attachRef, customer, ...content }) => JSON.stringify({
+  ...content,
+  customer: Object.fromEntries(Object.entries(customer).filter(([k]) => !ORDER_ONLY_FIELDS.includes(k))),
+});
+/** 注文書まで同じかどうか（住所などを直したら注文書を作り直す） */
+const fullHash = ({ kind, attachRef, ...content }) => JSON.stringify(content);
 
 const loadIssued = () => {
   try { return JSON.parse(localStorage.getItem(ISSUED_KEY) || 'null'); } catch { return null; }
@@ -856,20 +891,22 @@ async function submitIssue() {
   if (issuing) return;
   const payload = issuePayload();
   issueValidationShown = true;
-  const errors = validateCustomer(payload.customer);
+  const errors = validateCustomer(payload.customer, { kind: issueKind, state });
   if (errors.length) {
     showIssueErrors(errors);
     return;
   }
 
   // 同じ内容をもう一度発行するときは、前回の結果をそのまま表示する（通知を重複させない）。
-  // 注文済みの内容で「見積書を作成する」を押したときも、前回の結果から見積書だけを表示する。
-  // 見積書だけ発行した内容で「注文する」を押したときは、同じ見積番号のまま注文書・請求書を発行する
+  // 注文済みの内容で「見積書を発行する」を押したときも、前回の結果から見積書だけを表示する。
+  // 見積書だけ発行した内容で「注文書・請求書を発行する」を押したときは、同じ見積番号のまま注文書・請求書を発行する
   // （稟議に使った見積書と注文書の番号を揃えるため）
   const hash = contentHash(payload);
+  const full = fullHash(payload);
   const last = loadIssued();
   const sameContent = !!last && last.hash === hash && last.email === payload.customer.email.toLowerCase();
-  if (sameContent && (issueKind === 'quote' || last.kind === 'order')) {
+  const sameOrder = sameContent && last.kind === 'order' && last.full === full;
+  if (sameContent && (issueKind === 'quote' || sameOrder)) {
     $('issueDialog').close();
     showDocument(last.result, issueKind, { reused: true });
     track('quote_issue_reuse', { kind: issueKind });
@@ -910,7 +947,7 @@ async function submitIssue() {
       track('quote_issue_failed', { status: res.status });
       return;
     }
-    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, email: payload.customer.email.toLowerCase(), kind: issueKind, result }));
+    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, full, email: payload.customer.email.toLowerCase(), kind: issueKind, result }));
     track(issueKind === 'order' ? 'quote_order_issue' : 'quote_issue', {
       value: result.quote.total, currency: 'JPY', units: result.quote.units,
       has_pending: result.quote.hasPending, attach_ref: payload.attachRef, revised: result.revised,
@@ -1125,7 +1162,7 @@ function renderOrder(q, quoteNo, today, terms, invoice) {
         <div class="q-order__buyer-body">
           <table class="q-order__fields">
             ${field('会社名', c.company)}
-            <tr><th>所在地</th><td class="q-order__write">〒</td></tr>
+            ${c.address ? field('所在地', c.address) : '<tr><th>所在地</th><td class="q-order__write">〒</td></tr>'}
             ${field('部署', c.dept)}
             ${field('ご担当者', c.name)}
             ${field('TEL', c.tel)}
@@ -1138,7 +1175,9 @@ function renderOrder(q, quoteNo, today, terms, invoice) {
       </div>
     </div>
 
-    ${conditionsTable(conditions, '<tr><th>納入先住所</th><td colspan="3" class="q-order__write">〒</td></tr>')}
+    ${conditionsTable(conditions, `<tr><th>納入先住所</th>${needsDeliveryAddress(state)
+      ? (c.deliveryAddress ? `<td colspan="3">${esc(c.deliveryAddress)}</td>` : '<td colspan="3" class="q-order__write">〒</td>')
+      : '<td colspan="3">弊社工場にてお引取り</td>'}</tr>`)}
     ${itemsTable(q, 6)}
 
     <section class="q-doc__notes">

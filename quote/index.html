@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles/quote.css?v=20261203b">
+  <link rel="stylesheet" href="/styles/quote.css?v=20261203c">
 </head>
 <body>
 
@@ -54,7 +54,7 @@
         <div class="q-hero__text">
           <p class="q-hero__eyebrow">SUPPORT ARM / WEB QUOTATION</p>
           <h1 class="q-hero__title">構成を選ぶだけで、<br>稟議用の見積書をその場で。</h1>
-          <p class="q-hero__lead">取付タイプ・ノズルサイズ・フード・数量、配送先と取付方法を選んでカートに入れると、金額がすぐに分かります。作成した見積書は印刷・PDF保存して、そのまま社内稟議にお使いいただけます。</p>
+          <p class="q-hero__lead">取付タイプ・ノズルサイズ・フード・数量、配送先と取付方法を選んでカートに入れると、金額がすぐに分かります。発行した見積書は印刷・PDF保存して、そのまま社内稟議にお使いいただけます。稟議が通ったら、同じ画面から注文書・請求書も発行できます。</p>
           <ul class="q-hero__badges">
             <li><b>5</b>ステップで作成</li>
             <li>印刷・PDF保存</li>
@@ -244,14 +244,17 @@
           <div class="q-consult q-consult--sm" id="sumConsult" hidden></div>
           <ul class="q-summary__errors" id="sumErrors" aria-live="polite"></ul>
           <div class="q-summary__actions">
-            <button type="submit" class="q-btn q-btn--primary q-btn--block" id="issueBtn">見積書を作成する</button>
-            <button type="button" class="q-btn q-btn--outline q-btn--block q-btn--order" id="orderBtn" aria-describedby="orderNote">
-              <span>注文する</span>
-              <small>注文書・請求書を発行（前払い）</small>
+            <button type="submit" class="q-btn q-btn--primary q-btn--block q-btn--2line" id="issueBtn">
+              <span>見積書を発行する</span>
+              <small>PDF保存・印刷ができます</small>
+            </button>
+            <button type="button" class="q-btn q-btn--outline q-btn--block q-btn--2line" id="orderBtn" aria-describedby="orderNote">
+              <span>注文書・請求書を発行する</span>
+              <small>ご注文の方はこちら（前払い）</small>
             </button>
             <p class="q-summary__order-note" id="orderNote" hidden></p>
           </div>
-          <p class="q-summary__note">お名前・ご連絡先のご登録後、すぐに表示して印刷・PDF保存できます。控えをメールでお送りします。</p>
+          <p class="q-summary__note">どちらも、お名前・ご連絡先のご登録後に画面へ表示し、PDF保存・印刷できます。控えをメールでお送りします。ご注文は、ご捺印いただいた注文書が弊社に届いた時点で確定します。</p>
           <div class="q-summary__support" id="summarySupport"></div>
         </div>
       </aside>
@@ -288,7 +291,7 @@
       <div class="q-issue__body">
         <p class="q-issue__lead" id="issueLead">見積書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。</p>
         <ol class="q-issue__flow" id="issueOrderFlow" hidden>
-          <li><strong>注文書・請求書を発行</strong>（この画面。まだご注文は確定しません）</li>
+          <li><strong>注文書・請求書を発行</strong>（この画面。この時点ではまだご注文は確定しません）</li>
           <li><strong>注文書にご記入・ご捺印</strong>のうえ、FAX・メール・郵送でお送りください</li>
           <li><strong>請求書の口座へお振込み</strong>（振込期限まで。前払い）</li>
         </ol>
@@ -311,8 +314,24 @@
             <input type="email" id="email" class="q-input" data-customer="email" autocomplete="email" placeholder="例: yamada@example.co.jp" maxlength="120">
           </div>
           <div class="q-field">
-            <label class="q-field__label" for="tel">電話番号</label>
+            <label class="q-field__label" for="tel">電話番号 <span class="q-req" id="telReq" hidden>必須</span></label>
             <input type="tel" id="tel" class="q-input" data-customer="tel" autocomplete="tel" placeholder="例: 03-1234-5678" maxlength="20">
+          </div>
+        </div>
+
+        <!-- 注文のときだけ：注文書に印字する所在地・納入先住所 -->
+        <div class="q-issue__order-fields" id="orderFields" hidden>
+          <div class="q-field">
+            <label class="q-field__label" for="address">所在地（貴社のご住所） <span class="q-req">必須</span></label>
+            <input type="text" id="address" class="q-input" data-customer="address" autocomplete="street-address" placeholder="例: 〒000-0000 〇〇県〇〇市〇〇町1-2-3" maxlength="120">
+          </div>
+          <div class="q-field" id="deliveryAddressField">
+            <div class="q-field__label-row">
+              <label class="q-field__label" for="deliveryAddress">納入先住所 <span class="q-req">必須</span></label>
+              <button type="button" class="q-linkbtn" id="sameAddressBtn">所在地と同じ</button>
+            </div>
+            <input type="text" id="deliveryAddress" class="q-input" data-customer="deliveryAddress" placeholder="" maxlength="120">
+            <p class="q-field__hint" id="deliveryAddressHint"></p>
           </div>
         </div>
 
@@ -327,7 +346,7 @@
         </fieldset>
 
         <div class="q-field">
-          <label class="q-field__label" for="remarks">ご要望・備考（任意・見積書に記載されます）</label>
+          <label class="q-field__label" for="remarks" id="remarksLabel">ご要望・備考（任意・見積書に記載されます）</label>
           <textarea id="remarks" class="q-input q-input--textarea" data-customer="remarks" rows="2" maxlength="300" placeholder="例: 溶接ブース3か所に設置予定。既存ダクトはφ150です。"></textarea>
         </div>
 
@@ -389,6 +408,6 @@
 
   <!-- Cloudflare Turnstile（ボット判定）。描画は登録ダイアログを開いたときに app.js から行う -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-  <script type="module" src="/scripts/quote/app.js?v=20261203b"></script>
+  <script type="module" src="/scripts/quote/app.js?v=20261203c"></script>
 </body>
 </html>
