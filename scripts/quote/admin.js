@@ -25,7 +25,7 @@ let info = null;      // GET の結果（保存元・履歴など）
 async function api(method, { query = '', body } = {}) {
   const res = await fetch(`/api/admin/prices${query}`, {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
     body: body ? JSON.stringify(body) : undefined,
     cache: 'no-store',
   });

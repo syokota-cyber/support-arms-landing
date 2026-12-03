@@ -239,6 +239,15 @@ test('管理APIは合言葉がないと使えない', async () => {
   assert.equal((await onRequestGet({ request: req('GET'), env: { PRICE_STORE: fakeKV() } })).status, 503);
 });
 
+test('合言葉は X-Admin-Token 欄でも送れる（プレビューでは Authorization 欄を Basic 認証が使うため）', async () => {
+  const env = { PRICE_STORE: fakeKV(), ADMIN_TOKEN: TOKEN };
+  const viaHeader = (token) => new Request('https://feature-web-quote.support-arms-landing.pages.dev/api/admin/prices', {
+    headers: { Authorization: 'Basic aWQ6cGFzcw==', 'X-Admin-Token': token },
+  });
+  assert.equal((await onRequestGet({ request: viaHeader(TOKEN), env })).status, 200);
+  assert.equal((await onRequestGet({ request: viaHeader('wrong-token-xxxxxxxxxx'), env })).status, 401);
+});
+
 test('保存すると本番の見積（/api/quote-price）にすぐ反映され、履歴から前の版を読める', async () => {
   const kv = fakeKV();
   const env = { PRICE_STORE: kv, ADMIN_TOKEN: TOKEN };

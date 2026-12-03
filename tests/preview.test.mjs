@@ -7,10 +7,10 @@ import { previewEnv, isPreviewHost, TURNSTILE_TEST_SECRET } from '../functions/_
 const PREVIEW = 'https://feature-web-quote.support-arms-landing.pages.dev/quote/';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const basic = (pair) => `Basic ${Buffer.from(pair).toString('base64')}`;
-const run = async (url, { auth, env = {} } = {}) => {
+const run = async (url, { auth, env = {}, headers = {} } = {}) => {
   let called = false;
   const res = await onRequest({
-    request: new Request(url, { headers: auth ? { Authorization: auth } : {} }),
+    request: new Request(url, { headers: { ...headers, ...(auth ? { Authorization: auth } : {}) } }),
     env,
     next: async () => { called = true; return new Response('ok', { headers: { 'Content-Type': 'text/html' } }); },
   });
@@ -59,4 +59,12 @@ test('プレビューでは Turnstile をテスト鍵にし、メール鍵が無
   const set = previewEnv({ TURNSTILE_SECRET_KEY: 's', RESEND_API_KEY: 'k' }, new Request('https://x.support-arms-landing.pages.dev/api/quote'));
   assert.equal(set.TURNSTILE_SECRET_KEY, 's');
   assert.equal(set.QUOTE_MAIL_DRY_RUN, undefined, 'プレビューにメール鍵を設定すれば実際に送る');
+});
+
+test('プレビューの管理画面：ID・パスワードと合言葉（X-Admin-Token）を同時に送れる', async () => {
+  const env = { PREVIEW_AUTH_SHA256: sha('staff:correct-pass') };
+  const url = 'https://feature-web-quote.support-arms-landing.pages.dev/api/admin/prices';
+  const r = await run(url, { env, auth: basic('staff:correct-pass'), headers: { 'X-Admin-Token': 'some-admin-token-123' } });
+  assert.equal(r.res.status, 200);
+  assert.ok(r.called);
 });
