@@ -25,7 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles/quote.css?v=20261203d">
+  <link rel="stylesheet" href="/styles/quote.css?v=20261203e">
 </head>
 <body>
 
@@ -391,6 +391,7 @@
     </div>
     <p class="q-issued" id="issuedNotice" role="status"></p>
     <p class="q-issued q-issued--warn" id="docWarning" hidden></p>
+    <div class="q-dryrun" id="dryRunBox" hidden></div>
     <div class="q-next" id="nextSteps" hidden></div>
     <div class="q-docpick" id="docPick" role="group" aria-labelledby="docPickTitle">
       <p class="q-docpick__title" id="docPickTitle">印刷する書類</p>
@@ -414,6 +415,6 @@
 
   <!-- Cloudflare Turnstile（ボット判定）。描画は登録ダイアログを開いたときに app.js から行う -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-  <script type="module" src="/scripts/quote/app.js?v=20261203d"></script>
+  <script type="module" src="/scripts/quote/app.js?v=20261203e"></script>
 </body>
 </html>

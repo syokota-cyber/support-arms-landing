@@ -994,6 +994,19 @@ const DOCS = [
  * サーバーが計算・発行した内容で帳票を描画する
  * kind 'quote'：見積書（＋参考資料） / 'order'：見積書・注文書・請求書
  */
+/** 確認用の環境で、送られるはずだったメールを見せる（お客様の控え・社内通知の文面を確認できるように） */
+function renderDryRun(result) {
+  const mails = result.dryRun && Array.isArray(result.outbox) ? result.outbox.filter((m) => m && m.subject) : [];
+  $('dryRunBox').hidden = !mails.length;
+  $('dryRunBox').innerHTML = mails.length ? `
+    <p class="q-dryrun__title">確認用の環境です。実際には、次のメールが送られます</p>
+    ${mails.map((m) => `
+      <details class="q-dryrun__mail">
+        <summary>宛先 ${esc([].concat(m.to).join(', '))} ／ ${esc(m.subject)}</summary>
+        <pre>${esc(m.text || '')}</pre>
+      </details>`).join('')}` : '';
+}
+
 function showDocument(result, kind = 'quote', { reused = false, fromLink = false } = {}) {
   const terms = result.terms || { provisional: true, paymentTerms: '別途協議', invoiceRegNo: '' };
   const isOrder = kind === 'order' && !!result.invoice && !!terms.bank;
@@ -1025,6 +1038,9 @@ function showDocument(result, kind = 'quote', { reused = false, fromLink = false
   } else {
     $('issuedNotice').textContent = `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
   }
+  // 社内確認用のプレビューでは、メールを送らずに送信予定の内容を返す（本番では出ない）
+  if (result.dryRun && !fromLink && !reused) $('issuedNotice').textContent += '（確認用の環境のため、実際のメールは送っていません）';
+  renderDryRun(result);
   const warnings = [
     result.repriced ? `見積の発行後に価格が改定されたため、金額が変わりました（見積番号は ${result.quoteNo} です）。内容をご確認ください。` : '',
     !isOrder && result.expired ? `この見積の有効期限（${formatDate(quoteExpiry(result.issued))}）は過ぎています。ご注文の際は「← 内容を修正する」から、見積書を発行し直してください。` : '',

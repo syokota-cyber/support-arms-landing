@@ -32,6 +32,7 @@ import {
   calculateQuote, validateForQuote, quoteConditions, quoteNotes, formatDate, makeQuoteNo, yen, zoneOf,
   canInvoice, invoiceNo, invoiceSkipReason, paymentDue, bankText, ORDER_RETURN, quoteExpiry, dateBefore,
 } from '../../scripts/quote/pricing.js';
+import { previewEnv } from '../_lib/preview.js';
 import { loadRecord, saveRecord, newToken, viewUrl, RETENTION_DAYS } from '../_lib/quote-store.js';
 import { CONSULT_UNITS, ISSUER } from '../../scripts/quote/master.js';
 import { loadPrices } from '../_lib/prices.js';
@@ -261,7 +262,9 @@ async function verifyTurnstile(secret, token, ip) {
 }
 
 export async function onRequestPost(context) {
-  const { env, request } = context;
+  const { request } = context;
+  // 社内確認用のプレビューでは、未設定の値を安全な既定値で補う（本番では context.env のまま）
+  const env = previewEnv(context.env, request);
   const dryRun = env.QUOTE_MAIL_DRY_RUN === '1';
   const outbox = [];
 
