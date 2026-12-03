@@ -898,6 +898,8 @@ async function submitIssue() {
         // 同じ方の再発行なら、前回の番号に版数を付けてもらう（同じ内容の注文なら番号をそのまま使う）
         prevQuoteNo: last && last.email === payload.customer.email.toLowerCase() ? last.result.quoteNo : undefined,
         keepQuoteNo: sameContent || undefined,
+        // 番号を揃えるのは金額も同じときだけ（間に価格が改定されていたらサーバーが版数を上げる）
+        prevTotal: sameContent ? last.result.quote.total : undefined,
       }),
     });
     const result = await res.json().catch(() => ({}));

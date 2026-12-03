@@ -285,7 +285,9 @@ export async function onRequestPost(context) {
       error: `${invoiceSkipReason(q)}、Webからはご注文いただけません。見積書を作成のうえ、お電話（${ISSUER.tel}）またはお問い合わせフォームからご相談ください。`,
     }, 400);
   }
-  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)), kind === 'order' && body.keepQuoteNo === true);
+  // 見積書だけ発行した内容をそのまま注文するときは番号を揃える。ただし金額が変わっていたら（価格改定など）版数を上げる
+  const keep = kind === 'order' && body.keepQuoteNo === true && body.prevTotal === q.total;
+  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)), keep);
   const invoice = kind === 'order' ? makeInvoice(q, quoteNo, issued, P) : null;
 
   if (!dryRun && !env.RESEND_API_KEY) {

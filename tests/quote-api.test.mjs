@@ -144,10 +144,14 @@ test('「注文する」：見積書・注文書・請求書を発行。請求�
 });
 
 test('見積書だけ発行した内容をそのまま注文するときは、見積番号を変えない（内容を変えたら版数を上げる）', async () => {
-  const same = await (await post(body({ kind: 'order', prevQuoteNo: 'W261201-ABCD', keepQuoteNo: true }))).json();
+  const total = (await (await post(body())).json()).quote.total;
+  const same = await (await post(body({ kind: 'order', prevQuoteNo: 'W261201-ABCD', keepQuoteNo: true, prevTotal: total }))).json();
   assert.equal(same.quoteNo, 'W261201-ABCD');
   assert.equal(same.revised, false);
   assert.equal(same.invoice.no, 'INV-W261201-ABCD');
+  // 間に価格が改定されて金額が変わっていたら、同じ番号にしない
+  const repriced = await (await post(body({ kind: 'order', prevQuoteNo: 'W261201-ABCD', keepQuoteNo: true, prevTotal: total - 1000 }))).json();
+  assert.equal(repriced.quoteNo, 'W261201-ABCD-2');
   const changed = await (await post(body({ kind: 'order', prevQuoteNo: 'W261201-ABCD' }))).json();
   assert.equal(changed.quoteNo, 'W261201-ABCD-2');
   // 見積書だけのときは keepQuoteNo を付けても番号を使い回さない
