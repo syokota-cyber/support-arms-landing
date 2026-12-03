@@ -31,6 +31,9 @@ export const DEFAULT_PRICES = {
     kansai: 50000, chugoku: 70000, shikoku: 70000, kyushu: 70000, okinawa: null,
   },
   install: { wall: 25000, ceiling: 35000 },
-  paymentTerms: '別途協議',
+  paymentTerms: '前払い（銀行振込）',
   invoiceRegNo: '',
+  // 請求書の振込先（ダミー）。管理画面の「請求書の記載」で正式な口座に差し替える
+  bank: { name: '○○銀行', branch: '○○支店', type: '普通', number: '0000000', holder: 'イワシロコウギヨウ（カ' },
+  paymentDueDays: 30, // 見積の有効期限（QUOTE_VALID_DAYS）と同じ
 };

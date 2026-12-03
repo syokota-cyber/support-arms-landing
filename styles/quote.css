@@ -1098,6 +1098,30 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 500;
 }
 
+/* 請求書を出さないときの案内 */
+.q-issued--info { background: #fff7ed; color: #9a3412; margin-top: 8px; }
+
+/* 印刷する書類の選択 */
+.q-docpick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  max-width: 210mm;
+  margin: 12px auto 0;
+  padding: 10px 14px;
+  border: 1px solid var(--q-line-soft);
+  border-radius: 10px;
+  background: var(--q-white);
+  font-size: 13px;
+}
+.q-docpick__title { font-weight: 700; color: var(--q-ink); }
+.q-docpick__options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.q-docpick__item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.q-docpick__item input { width: 18px; height: 18px; accent-color: var(--q-primary); }
+.q-docpick__hint { flex-basis: 100%; font-size: 12px; color: var(--q-muted); }
+@media (max-width: 860px) { .q-docpick { margin: 12px 12px 0; } }
+
 /* ---------- Footer ---------- */
 .q-footer {
   padding: 24px 0 32px;
@@ -1240,6 +1264,87 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-doc__notes ul { padding-left: 4.5mm; }
 .q-doc__remarks { white-space: pre-wrap; padding: 2mm 3mm; border: 1px solid #bbb; }
 
+/* 印刷しない書類は画面では薄く表示 */
+.q-doc.is-skip { opacity: 0.35; }
+.q-doc.is-skip::before {
+  content: '印刷しません';
+  position: absolute;
+  top: 6mm;
+  left: 6mm;
+  z-index: 1;
+  padding: 1mm 3mm;
+  border-radius: 1mm;
+  background: var(--q-ink);
+  color: var(--q-white);
+  font-size: 10pt;
+  font-weight: 700;
+}
+
+/* ---------- 注文書 ---------- */
+.q-doc__fill { letter-spacing: 0.05em; }
+.q-doc__parties--order { grid-template-columns: 1fr 94mm; gap: 6mm; }
+.q-order__buyer { font-size: 9pt; }
+.q-order__buyer-body { display: flex; align-items: flex-start; gap: 3mm; }
+.q-order__buyer-body .q-order__fields { flex: 1; }
+.q-order__label { font-weight: 700; margin-bottom: 1.5mm; }
+.q-doc table.q-order__fields { table-layout: fixed; }
+.q-order__fields th,
+.q-order__fields td { border-bottom: 1px solid #999; padding: 1.2mm 1mm; text-align: left; vertical-align: top; }
+.q-order__fields th { width: 16mm; font-weight: 500; color: #444; white-space: nowrap; }
+.q-order__fields td { height: 6.5mm; }
+.q-order__write { height: 9mm !important; color: #777; }
+.q-order__seals { display: flex; flex-direction: column; align-items: center; gap: 2mm; flex: 0 0 24mm; }
+.q-order__seal {
+  position: relative;
+  width: 16mm;
+  height: 16mm;
+  border: 1px dashed #777;
+}
+.q-order__seal--company { width: 24mm; height: 24mm; }
+.q-order__seal span {
+  position: absolute;
+  top: 0.8mm;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 7pt;
+  color: #777;
+}
+.q-order__return { padding: 2.5mm 3.5mm; border: 1.5px solid var(--doc-ink); }
+.q-order__return p { margin: 0; }
+.q-order__payment { margin-top: 1.5mm !important; padding-top: 1.5mm; border-top: 1px dotted #999; }
+.q-order__return-title { font-weight: 700; font-size: 9pt; margin-bottom: 1mm; }
+.q-order__return dl { display: grid; gap: 0.6mm; }
+.q-order__return div { display: flex; gap: 3mm; }
+.q-order__return dt { flex: 0 0 12mm; font-weight: 700; }
+
+/* ---------- 請求書 ---------- */
+.q-doc__from--sealed { position: relative; }
+.q-doc__seal {
+  position: absolute;
+  /* 社名の末尾に重ねる（住所などの文字は隠さない） */
+  top: -4.5mm;
+  left: 28mm;
+  width: 19mm;
+  height: 19mm;
+  mix-blend-mode: multiply;
+}
+.q-invoice__due {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 2mm !important;
+  padding: 1.5mm 4mm;
+  background: #f2f2f2;
+}
+.q-invoice__due span { font-size: 10pt; }
+.q-invoice__due strong { font-size: 12pt; }
+.q-invoice__bank { margin-top: 5mm; font-size: 10pt; }
+.q-invoice__bank h2 { font-size: 9.5pt; font-weight: 700; margin-bottom: 1mm; }
+.q-invoice__bank th,
+.q-invoice__bank td { border: 1px solid #999; padding: 1.5mm 3mm; text-align: left; }
+.q-invoice__bank th { width: 28mm; background: #f2f2f2; font-weight: 500; }
+
 /* 画面幅が足りないときは用紙ごと縮小表示 */
 @media (max-width: 860px) {
   .q-paper-wrap { padding: 12px 0 32px; }
@@ -1255,7 +1360,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   body { background: var(--q-white); }
   body > *:not(#documentView),
   .q-toolbar,
-  .q-issued { display: none !important; }
+  .q-issued,
+  .q-docpick,
+  .q-doc.is-skip { display: none !important; }
   .q-paper-wrap { padding: 0; overflow: visible; }
   .q-doc {
     zoom: 1;
@@ -1269,6 +1376,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
     print-color-adjust: exact;
   }
   .q-doc__items tr { break-inside: avoid; }
+  /* 2枚目以降の帳票の前で改ページ（印刷する帳票の先頭以外。app.js の updatePrintPages が付ける） */
+  .q-doc--break { break-before: page; }
 }
 
 /* ====================================
@@ -1325,7 +1434,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .q-ref__foot strong { display: block; color: var(--ref-accent); margin-bottom: 0.5mm; }
 
 @media print {
-  .q-doc--ref { break-before: page; }
   .q-doc + .q-doc { margin-top: 0; }
   .q-ref__section, .q-ref__points li { break-inside: avoid; }
 }

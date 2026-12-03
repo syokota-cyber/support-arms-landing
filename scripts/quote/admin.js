@@ -47,6 +47,7 @@ const showValue = (row, v) => {
   const s = formatValue(row, v);
   if (row.kind === 'flag') return s === '1' ? '1（仮価格として表示）' : '0（正式価格）';
   if (row.kind === 'yen' || row.kind === 'yenOrBlank') return s === '' ? '別途お見積り' : `¥${Number(s).toLocaleString('ja-JP')}`;
+  if (row.kind === 'days' && s !== '') return `${s}日後`;
   return s === '' ? '（空欄）' : s;
 };
 
@@ -76,7 +77,7 @@ function renderTable() {
         <th>${first ? esc(row.group) : ''}</th>
         <td>${esc(row.label)}</td>
         <td class="r a-now">${esc(showValue(row, now))}</td>
-        <td class="r"><input class="q-input a-input" data-code="${row.code}" value="${esc(formatValue(row, next))}" inputmode="${row.kind.startsWith('yen') || row.kind === 'flag' ? 'numeric' : 'text'}" aria-label="${esc(row.label)} の新しい値"></td>
+        <td class="r"><input class="q-input a-input" data-code="${row.code}" value="${esc(formatValue(row, next))}" inputmode="${row.kind.startsWith('yen') || ['flag', 'days', 'accountNo'].includes(row.kind) ? 'numeric' : 'text'}" aria-label="${esc(row.label)} の新しい値"></td>
         <td class="a-hint">${esc(HINTS[row.kind])}</td>
       </tr>`;
   }).join('');

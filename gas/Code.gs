@@ -59,10 +59,12 @@ function doPost(e) {
       appendRow_(ss, 'Web見積',
         ['タイムスタンプ', '見積番号', '再発行', '会社名', '部署', 'お名前', 'メールアドレス', '電話番号',
          '業種・職種', '見積書の用途', '明細', '台数', '小計（税抜）', '合計（税込）', '別途見積', '10台以上',
-         '納入先', '納入方法', '取付', '納品希望時期', 'ご要望', '参考資料', '自動返信'],
+         '納入先', '納入方法', '取付', '納品希望時期', 'ご要望', '参考資料', '自動返信', '請求番号', '振込期限'],
+        // 請求番号・振込期限は後から足した列（既存のシートでは見出しを手で追加する）。空欄＝請求書は未発行
         [stamp, data.quote_no, data.revised, data.company, data.dept, data.name, data.email, data.phone,
          data.job_role, data.purpose, data.items, data.units, data.subtotal, data.total, data.has_pending, data.needs_consult,
-         data.prefecture, data.delivery_method, data.install, data.timing, data.remarks, data.attach_ref, reply]);
+         data.prefecture, data.delivery_method, data.install, data.timing, data.remarks, data.attach_ref, reply,
+         data.invoice_no || '', data.payment_due || '']);
 
     } else if (data.type === 'contact' && data.site === 'support-arm') {
       appendRow_(ss, 'サポートアーム問い合わせ',

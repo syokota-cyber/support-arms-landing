@@ -4,6 +4,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestPost, nextQuoteNo, todayJST } from '../functions/api/quote.js';
 import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
+import { paymentDue } from '../scripts/quote/pricing.js';
 
 const ENV = {
   TURNSTILE_SECRET_KEY: 'secret',
@@ -93,9 +94,22 @@ test('発行成功：お客様へ控え、customer@ へ通知と控え、GAS・W
   assert.match(admin.text, /以下、お客様へ送信した自動返信メールの写し/);
   assert.ok(admin.text.includes(customer.text), '自動返信の写しが付いている');
 
+  // 注文書・請求書：請求番号は見積番号に対応し、振込期限・振込先をメールにも記載
+  assert.equal(data.invoice.no, `INV-${data.quoteNo}`);
+  assert.deepEqual(data.invoice.due, paymentDue(data.issued, P.paymentDueDays));
+  assert.deepEqual(data.terms.bank, P.bank);
+  assert.match(customer.text, /お見積書・注文書・請求書を発行いたしました/);
+  assert.match(customer.text, /「注文書」にご記入・ご捺印のうえ/);
+  assert.ok(customer.text.includes(`請求番号：${data.invoice.no}`));
+  assert.ok(customer.text.includes(`振込先：${P.bank.name} ${P.bank.branch} ${P.bank.type} ${P.bank.number}`));
+  assert.match(customer.text, /振込先はダミーです/, '仮価格のあいだはダミーの口座だと明記');
+  assert.match(admin.text, new RegExp(`■ 請求書: 発行済み（請求番号 ${data.invoice.no}`));
+
   const gas = calls.find((c) => c.url === ENV.GAS_WEBHOOK_URL);
   assert.equal(JSON.parse(gas.body).type, 'quote');
   assert.equal(JSON.parse(gas.body).quote_no, data.quoteNo);
+  assert.equal(JSON.parse(gas.body).invoice_no, data.invoice.no);
+  assert.match(JSON.parse(gas.body).payment_due, /^\d{4}年\d{1,2}月\d{1,2}日$/);
   const wp = calls.find((c) => c.url.includes('iwashiro/v1/contact'));
   assert.equal(JSON.parse(wp.body).inquiry_type, 'Web見積');
   // 統計「資料DL」タブ：個人情報は送らない
@@ -107,11 +121,17 @@ test('発行成功：お客様へ控え、customer@ へ通知と控え、GAS・W
   assert.ok(!JSON.stringify(dl).includes('yamada') && !JSON.stringify(dl).includes('株式会社テスト'), '会社名・メールは含めない');
 });
 
-test('10台以上・別途見積は件名で分かるようにする', async () => {
-  await post(body({ items: [{ mount: 'wall', diameter: 150, hood: 'none', pole: true, qty: 10 }] }));
-  const admin = mails()[1];
+test('10台以上・別途見積は件名で分かるようにする。請求書は出さず、担当者から後日と案内する', async () => {
+  const data = await (await post(body({ items: [{ mount: 'wall', diameter: 150, hood: 'none', pole: true, qty: 10 }] }))).json();
+  const [customer, admin] = mails();
   assert.match(admin.subject, /【10台以上・要連絡】【別途見積あり】/);
   assert.match(admin.text, /合計10台/);
+  assert.equal(data.invoice, null);
+  assert.match(customer.text, /お見積書・注文書を発行いたしました/);
+  assert.match(customer.text, /請求書は金額が確定してから担当者よりお送りします/);
+  assert.ok(!customer.text.includes('請求番号'));
+  assert.match(admin.text, /■ 請求書: 未発行/);
+  assert.equal(JSON.parse(calls.find((c) => c.url === ENV.GAS_WEBHOOK_URL).body).invoice_no, '');
 });
 
 test('再発行は版数を上げ、件名に【再発行】', async () => {

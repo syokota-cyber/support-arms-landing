@@ -1,7 +1,8 @@
 /**
  * Web見積 画面制御
- * 構成・カートはブラウザ内で完結。見積書の表示（PDF保存）の直前に最低限の登録をしてもらい、
+ * 構成・カートはブラウザ内で完結。帳票の表示（PDF保存）の直前に最低限の登録をしてもらい、
  * /api/quote（functions/api/quote.js）で再計算・見積番号の発行・控えメール・customer@ への通知を行う。
+ * 帳票は見積書（＋稟議用の参考資料）・注文書・請求書の3点。請求書は金額が確定しているときだけ出す。
  */
 
 import {
@@ -11,7 +12,7 @@ import {
 import {
   totalUnits, modelCode, sameConfig, normalizeQty, zoneOf,
   deliveryPeriods, timingLabel, validateCart, validateCustomer, quoteConditions, quoteNotes,
-  formatDate, yen,
+  formatDate, yen, invoiceSkipReason, ORDER_RETURN,
 } from './pricing.js';
 import { TURNSTILE_SITE_KEY } from './config.js';
 import {
@@ -21,7 +22,8 @@ import {
 
 const STORAGE_KEY = 'sa-web-quote-v1';
 /** 最後に発行した見積（同じ内容なら再送しない／内容が変わったら版数を上げるため） */
-const ISSUED_KEY = 'sa-web-quote-issued-v1';
+// v2：注文書・請求書を足したので、以前の発行結果（請求書の情報がない）は使わない
+const ISSUED_KEY = 'sa-web-quote-issued-v2';
 
 const $ = (id) => document.getElementById(id);
 
@@ -636,9 +638,10 @@ function bindEvents() {
 
   $('backToEditBtn').addEventListener('click', () => showView('builder'));
   $('printBtn').addEventListener('click', () => {
-    track('quote_print', { attach_ref: state.attachRef });
+    track('quote_print', { attach_ref: state.attachRef, docs: printedDocs().join(',') });
     window.print();
   });
+  $('docPickOptions').addEventListener('change', updatePrintPages);
 
   const dialog = $('drawingDialog');
   dialog.addEventListener('click', (e) => {
@@ -821,7 +824,7 @@ async function submitIssue() {
   issuing = true;
   const btn = $('issueSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '見積書を発行しています…';
+  btn.textContent = '発行しています…';
   showIssueErrors([]);
   try {
     const res = await fetch('/api/quote', {
@@ -856,32 +859,106 @@ async function submitIssue() {
   } finally {
     issuing = false;
     btn.disabled = false;
-    btn.textContent = '登録して見積書を発行';
+    btn.textContent = '登録して発行する';
     // Turnstile のトークンは1回きりなので、次の送信に備えて取り直す
     if (window.turnstile && turnstileWidget !== null) window.turnstile.reset(turnstileWidget);
   }
 }
 
-/** サーバーが計算・発行した内容で見積書を描画する */
+/** 帳票の並び（印刷もこの順）。id は quote/index.html の article */
+const DOCS = [
+  { key: 'quote', id: 'quoteDoc', label: '見積書' },
+  { key: 'ref', id: 'refDoc', label: '参考資料' },
+  { key: 'order', id: 'orderDoc', label: '注文書' },
+  { key: 'invoice', id: 'invoiceDoc', label: '請求書' },
+];
+
+/** サーバーが計算・発行した内容で、見積書・参考資料・注文書・請求書を描画する */
 function showDocument(result) {
   const terms = result.terms || { provisional: true, paymentTerms: '別途協議', invoiceRegNo: '' };
-  $('quoteDoc').innerHTML = renderDocument(result.quote, result.quoteNo, result.issued, terms);
-  $('refDoc').hidden = !state.attachRef;
+  const invoice = terms.bank ? result.invoice ?? null : null;
+  const q = result.quote;
+  $('quoteDoc').innerHTML = renderDocument(q, result.quoteNo, result.issued, terms);
   $('refDoc').innerHTML = state.attachRef ? renderReference(result.quoteNo, terms) : '';
+  $('orderDoc').innerHTML = renderOrder(q, result.quoteNo, result.issued, terms, invoice);
+  $('invoiceDoc').innerHTML = invoice ? renderInvoice(q, result.quoteNo, result.issued, terms, invoice) : '';
+
+  const available = { quote: true, ref: state.attachRef, order: true, invoice: !!invoice };
+  for (const d of DOCS) {
+    $(d.id).hidden = !available[d.key];
+    $(d.id).classList.remove('is-skip');
+  }
+  $('docPickOptions').innerHTML = DOCS.filter((d) => available[d.key]).map((d) => `
+    <label class="q-docpick__item"><input type="checkbox" data-doc="${d.id}" checked><span>${esc(d.label)}</span></label>`).join('');
+  updatePrintPages();
+
+  const docs = `見積書・注文書${invoice ? '・請求書' : ''}`;
   $('issuedNotice').textContent =
-    `見積番号 ${result.quoteNo} を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
+    `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
+  $('invoiceNotice').textContent = invoice ? '' : `${invoiceSkipReason(q)}、請求書は金額が確定してから担当者よりお送りします。`;
   showView('document');
 }
+
+/** 印刷する帳票だけを残し、2枚目以降の帳票の前で改ページする */
+function updatePrintPages() {
+  let first = true;
+  for (const d of DOCS) {
+    const el = $(d.id);
+    const box = $('docPickOptions').querySelector(`[data-doc="${d.id}"]`);
+    const printed = !el.hidden && !!box?.checked;
+    el.classList.toggle('is-skip', !el.hidden && !printed);
+    el.classList.toggle('q-doc--break', printed && !first);
+    if (printed) first = false;
+  }
+  $('printBtn').disabled = first; // 1つも選んでいない
+}
+
+const printedDocs = () => DOCS.filter((d) => !$(d.id).hidden && !$(d.id).classList.contains('is-skip')).map((d) => d.key);
 
 /** [a, b, c, d] → [[a, b], [c, d]]（奇数個のときは最後が1つ） */
 const pairs = (arr) => arr.reduce((rows, x, i) => (i % 2 ? rows[rows.length - 1].push(x) : rows.push([x]), rows), []);
 
 const watermark = (terms) => (terms.provisional ? '<div class="q-doc__watermark" aria-hidden="true">仮価格・テスト</div>' : '');
 
-function renderDocument(q, quoteNo, today, terms) {
-  const c = state.customer;
-  const conditions = quoteConditions(state, today, terms.paymentTerms);
-  const notes = quoteNotes(q);
+/** 帳票の見出し（題名と番号・日付） */
+const docHead = (title, meta) => `
+  <header class="q-doc__head">
+    <h1 class="q-doc__title">${title}</h1>
+    <dl class="q-doc__meta">
+      ${meta.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}
+    </dl>
+  </header>`;
+
+/** 発行元（岩代工業）。請求書では社印を重ねる */
+const issuerBlock = (terms, { seal = false } = {}) => `
+  <div class="q-doc__from${seal ? ' q-doc__from--sealed' : ''}">
+    ${seal ? `<img class="q-doc__seal" src="${esc(ISSUER.seal)}" alt="社印">` : ''}
+    <p class="q-doc__issuer">${esc(ISSUER.name)}</p>
+    <p>${esc(ISSUER.dept)}</p>
+    <p>${esc(ISSUER.postal)} ${esc(ISSUER.address)}</p>
+    <p>TEL ${esc(ISSUER.tel)}　FAX ${esc(ISSUER.fax)}</p>
+    <p>${esc(ISSUER.email)}</p>
+    ${terms.invoiceRegNo ? `<p>登録番号 ${esc(terms.invoiceRegNo)}</p>` : ''}
+  </div>`;
+
+/** 宛先（お客様） */
+const customerBlock = (c) => `
+  <p class="q-doc__company">${esc(c.company)}　御中</p>
+  ${c.dept ? `<p>${esc(c.dept)}</p>` : ''}
+  <p>${esc(c.name)}　様</p>`;
+
+/** 条件欄。先頭の行（件名）は横いっぱい、残りは2組ずつ。extra は末尾に足す行（HTML） */
+const conditionsTable = (conditions, extra = '') => `
+  <table class="q-doc__conditions">
+    <colgroup><col class="k"><col><col class="k"><col></colgroup>
+    <tr><th>${esc(conditions[0][0])}</th><td colspan="3">${esc(conditions[0][1])}</td></tr>
+    ${pairs(conditions.slice(1)).map((row) => `<tr>${row.map(([k, v]) =>
+      `<th>${esc(k)}</th><td${row.length === 1 ? ' colspan="3"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}
+    ${extra}
+  </table>`;
+
+/** 明細表（見積書・注文書・請求書で共通）。明細が少ないときも表の高さを揃える */
+function itemsTable(q, minRows = 8) {
   const rows = q.lines.map((l, i) => `
     <tr>
       <td class="c">${i + 1}</td>
@@ -891,49 +968,9 @@ function renderDocument(q, quoteNo, today, terms) {
       <td class="r">${l.unitPrice === null ? '―' : yen(l.unitPrice)}</td>
       <td class="r">${l.amount === null ? '<span class="q-doc__pending">別途お見積り</span>' : yen(l.amount)}</td>
     </tr>`).join('');
-  // 明細が少ないときも表の高さを揃える（帳票らしく見せる）
   const blank = '<tr class="q-doc__blank"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'
-    .repeat(Math.max(0, 8 - q.lines.length));
-
+    .repeat(Math.max(0, minRows - q.lines.length));
   return `
-    ${watermark(terms)}
-    <header class="q-doc__head">
-      <h1 class="q-doc__title">御 見 積 書</h1>
-      <dl class="q-doc__meta">
-        <div><dt>見積番号</dt><dd>${esc(quoteNo)}</dd></div>
-        <div><dt>発行日</dt><dd>${formatDate(today)}</dd></div>
-      </dl>
-    </header>
-
-    <div class="q-doc__parties">
-      <div class="q-doc__to">
-        <p class="q-doc__company">${esc(c.company)}　御中</p>
-        ${c.dept ? `<p>${esc(c.dept)}</p>` : ''}
-        <p>${esc(c.name)}　様</p>
-        <p class="q-doc__greeting">下記のとおりお見積り申し上げます。</p>
-        <div class="q-doc__total">
-          <span>お見積金額（税込）</span>
-          <strong>${yen(q.total)}</strong>
-        </div>
-        ${q.hasPending ? '<p class="q-doc__total-note">※「別途お見積り」の項目を除く</p>' : ''}
-      </div>
-      <div class="q-doc__from">
-        <p class="q-doc__issuer">${esc(ISSUER.name)}</p>
-        <p>${esc(ISSUER.dept)}</p>
-        <p>${esc(ISSUER.postal)} ${esc(ISSUER.address)}</p>
-        <p>TEL ${esc(ISSUER.tel)}　FAX ${esc(ISSUER.fax)}</p>
-        <p>${esc(ISSUER.email)}</p>
-        ${terms.invoiceRegNo ? `<p>登録番号 ${esc(terms.invoiceRegNo)}</p>` : ''}
-      </div>
-    </div>
-
-    <table class="q-doc__conditions">
-      <colgroup><col class="k"><col><col class="k"><col></colgroup>
-      <tr><th>${esc(conditions[0][0])}</th><td colspan="3">${esc(conditions[0][1])}</td></tr>
-      ${pairs(conditions.slice(1)).map((row) => `<tr>${row.map(([k, v]) =>
-        `<th>${esc(k)}</th><td>${esc(v)}</td>`).join('')}</tr>`).join('')}
-    </table>
-
     <table class="q-doc__items">
       <thead>
         <tr><th class="c">No.</th><th>品名・仕様</th><th class="r">数量</th><th class="c">単位</th><th class="r">単価</th><th class="r">金額</th></tr>
@@ -944,12 +981,132 @@ function renderDocument(q, quoteNo, today, terms) {
         <tr><th colspan="5">消費税（10%対象 ${yen(q.subtotal)}）</th><td class="r">${yen(q.tax)}</td></tr>
         <tr class="q-doc__grand"><th colspan="5">合計（税込）</th><td class="r">${yen(q.total)}</td></tr>
       </tfoot>
-    </table>
+    </table>`;
+}
+
+const totalBox = (label, q) => `
+  <div class="q-doc__total">
+    <span>${esc(label)}（税込）</span>
+    <strong>${yen(q.total)}</strong>
+  </div>
+  ${q.hasPending ? '<p class="q-doc__total-note">※「別途お見積り」の項目を除く</p>' : ''}`;
+
+const remarksBlock = (c) => (c.remarks.trim() ? `<h2>ご要望</h2><p class="q-doc__remarks">${esc(c.remarks)}</p>` : '');
+
+function renderDocument(q, quoteNo, today, terms) {
+  const c = state.customer;
+  return `
+    ${watermark(terms)}
+    ${docHead('御 見 積 書', [['見積番号', esc(quoteNo)], ['発行日', formatDate(today)]])}
+
+    <div class="q-doc__parties">
+      <div class="q-doc__to">
+        ${customerBlock(c)}
+        <p class="q-doc__greeting">下記のとおりお見積り申し上げます。</p>
+        ${totalBox('お見積金額', q)}
+      </div>
+      ${issuerBlock(terms)}
+    </div>
+
+    ${conditionsTable(quoteConditions(state, today, terms.paymentTerms))}
+    ${itemsTable(q)}
+
+    <section class="q-doc__notes">
+      <h2>備考</h2>
+      <ul>${quoteNotes(q).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      ${remarksBlock(c)}
+    </section>`;
+}
+
+/** 注文書：お客様が記入・押印して岩代工業へ送り返す */
+function renderOrder(q, quoteNo, today, terms, invoice) {
+  const c = state.customer;
+  const conditions = quoteConditions(state, today, terms.paymentTerms);
+  const fill = '<span class="q-doc__fill">　　　　年　　月　　日</span>';
+  const field = (k, v) => `<tr><th>${esc(k)}</th><td>${v ? esc(v) : ''}</td></tr>`;
+  const payment = invoice
+    ? `お支払いは、あわせて発行した請求書（請求番号 ${invoice.no}）に記載の口座へ、振込期限（${formatDate(invoice.due)}）までにお振込みください。`
+    : `${invoiceSkipReason(q)}、金額が確定してから担当者より請求書をお送りします。`;
+  return `
+    ${watermark(terms)}
+    ${docHead('注 文 書', [['見積番号', esc(quoteNo)], ['注文日', fill]])}
+
+    <div class="q-doc__parties q-doc__parties--order">
+      <div class="q-doc__to">
+        <p class="q-doc__company">${esc(ISSUER.name)}　御中</p>
+        <p>${esc(ISSUER.dept)}</p>
+        <p class="q-doc__greeting">下記のとおり注文いたします。</p>
+        ${totalBox('ご注文金額', q)}
+      </div>
+      <div class="q-order__buyer">
+        <p class="q-order__label">発注者（ご記入・ご捺印ください）</p>
+        <div class="q-order__buyer-body">
+          <table class="q-order__fields">
+            ${field('会社名', c.company)}
+            <tr><th>所在地</th><td class="q-order__write">〒</td></tr>
+            ${field('部署', c.dept)}
+            ${field('ご担当者', c.name)}
+            ${field('TEL', c.tel)}
+          </table>
+          <div class="q-order__seals">
+            <div class="q-order__seal q-order__seal--company"><span>社印</span></div>
+            <div class="q-order__seal"><span>担当者印</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${conditionsTable(conditions, '<tr><th>納入先住所</th><td colspan="3" class="q-order__write">〒</td></tr>')}
+    ${itemsTable(q, 6)}
+
+    <section class="q-doc__notes">
+      <div class="q-order__return">
+        <p class="q-order__return-title">ご記入・ご捺印のうえ、見積の有効期限までに次のいずれかでお送りください</p>
+        <dl>${ORDER_RETURN.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+        <p class="q-order__payment">${esc(payment)}</p>
+      </div>
+      ${remarksBlock(c)}
+    </section>`;
+}
+
+/** 請求書（前払い）：岩代工業の社印・振込先・振込期限入り */
+function renderInvoice(q, quoteNo, today, terms, invoice) {
+  const c = state.customer;
+  const b = terms.bank;
+  const notes = [
+    '本請求書は、ご注文（注文書のご送付）をいただいた場合に有効となります。ご注文の前にはお振込みにならないようお願いいたします。',
+    '振込手数料はお客様にてご負担ください。ご依頼人名は貴社名でお願いいたします。',
+    `弊社から振込先の変更をメール等でご連絡することはありません。不審な連絡があった場合は、お電話（${ISSUER.tel}）でご確認ください。`,
+    '本請求書はWeb見積システムにより自動作成されたものです。',
+  ];
+  return `
+    ${watermark(terms)}
+    ${docHead('御 請 求 書', [['請求番号', esc(invoice.no)], ['見積番号', esc(quoteNo)], ['発行日', formatDate(today)]])}
+
+    <div class="q-doc__parties">
+      <div class="q-doc__to">
+        ${customerBlock(c)}
+        <p class="q-doc__greeting">下記のとおりご請求申し上げます。</p>
+        ${totalBox('ご請求金額', q)}
+        <p class="q-invoice__due"><span>お振込期限</span><strong>${formatDate(invoice.due)}</strong></p>
+      </div>
+      ${issuerBlock(terms, { seal: true })}
+    </div>
+
+    ${itemsTable(q, 6)}
+
+    <section class="q-invoice__bank">
+      <h2>お振込先</h2>
+      <table>
+        <tr><th>金融機関</th><td>${esc(b.name)}　${esc(b.branch)}</td></tr>
+        <tr><th>口座</th><td>${esc(b.type)}　${esc(b.number)}</td></tr>
+        <tr><th>口座名義</th><td>${esc(b.holder)}</td></tr>
+      </table>
+    </section>
 
     <section class="q-doc__notes">
       <h2>備考</h2>
       <ul>${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
-      ${c.remarks.trim() ? `<h2>ご要望</h2><p class="q-doc__remarks">${esc(c.remarks)}</p>` : ''}
     </section>`;
 }
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- 請求書に重ねる角印のダミー（見本）。本物の社印に差し替えるまでの仮 -->
+  <g fill="none" stroke="#c8102e">
+    <rect x="3" y="3" width="94" height="94" rx="3" stroke-width="5"/>
+    <rect x="9" y="9" width="82" height="82" rx="1" stroke-width="1.2"/>
+  </g>
+  <!-- 右の列から縦に読む：岩代工／業株式／会社印 -->
+  <g fill="#c8102e" font-family="'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP',serif" font-weight="700" font-size="24" text-anchor="middle" dominant-baseline="central">
+    <text x="74" y="25">岩</text><text x="74" y="50">代</text><text x="74" y="75">工</text>
+    <text x="50" y="25">業</text><text x="50" y="50">株</text><text x="50" y="75">式</text>
+    <text x="26" y="25">会</text><text x="26" y="50">社</text><text x="26" y="75">印</text>
+  </g>
+  <g transform="rotate(-18 50 50)">
+    <rect x="-6" y="40" width="112" height="20" fill="#fff" stroke="#c8102e" stroke-width="1.5"/>
+    <text x="50" y="50.5" fill="#c8102e" font-family="'Hiragino Sans','Noto Sans JP',sans-serif" font-weight="800" font-size="15" letter-spacing="6" text-anchor="middle" dominant-baseline="central">見本</text>
+  </g>
+</svg>

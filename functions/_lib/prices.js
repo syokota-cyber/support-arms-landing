@@ -8,7 +8,7 @@
  */
 
 import { DEFAULT_PRICES } from './default-prices.js';
-import { validatePriceTable } from '../../scripts/quote/price-table.js';
+import { validatePriceTable, fillMissing } from '../../scripts/quote/price-table.js';
 
 const CURRENT_KEY = 'prices:current';
 const HISTORY_PREFIX = 'prices:history:';
@@ -27,8 +27,10 @@ export async function loadPrices(env) {
   if (!env.PRICE_STORE) return { table: DEFAULT_PRICES, meta: null, source: 'default' };
   try {
     const saved = await env.PRICE_STORE.get(CURRENT_KEY, 'json');
-    if (saved?.table && validatePriceTable(saved.table).length === 0) {
-      return { table: saved.table, meta: saved.meta, source: 'kv' };
+    // あとから増やした項目（振込先など）が無い、以前に保存した価格表は初期値で補う
+    const table = fillMissing(saved?.table, DEFAULT_PRICES);
+    if (table && validatePriceTable(table).length === 0) {
+      return { table, meta: saved.meta, source: 'kv' };
     }
     if (saved) console.error('prices:current が不正なため初期値を使います');
   } catch (e) {
@@ -67,5 +69,6 @@ export async function listHistory(env) {
 
 export async function loadVersion(env, version) {
   if (!env.PRICE_STORE || !/^[\w-]{1,40}$/.test(version)) return null;
-  return env.PRICE_STORE.get(`${HISTORY_PREFIX}${version}`, 'json');
+  const saved = await env.PRICE_STORE.get(`${HISTORY_PREFIX}${version}`, 'json');
+  return saved && { ...saved, table: fillMissing(saved.table, DEFAULT_PRICES) };
 }

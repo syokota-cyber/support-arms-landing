@@ -8,7 +8,7 @@
 
 import {
   TAX_RATE, QUOTE_VALID_DAYS, STANDARD_LEAD_DAYS, CONSULT_UNITS, JOB_ROLES, QUOTE_PURPOSES,
-  MOUNTS, DIAMETERS, HOODS, POLE, ZONES, PREFECTURES,
+  MOUNTS, DIAMETERS, HOODS, POLE, ZONES, PREFECTURES, ISSUER,
 } from './master.js';
 
 const PREF_TO_ZONE = new Map(PREFECTURES);
@@ -213,6 +213,37 @@ export const quoteNotes = (q) => [
   '納期はご注文から約1.5ヶ月です。特殊仕様の場合は長くなることがあります。',
   '導入後の技術相談・部品交換・修理は、製造元の岩代工業が直接対応いたします。',
   '本見積書はWeb見積システムにより自動作成されたものです。',
+];
+
+/* ------------------------------------------------------------------
+ * 注文書・請求書（見積書と同時に発行する）
+ * ------------------------------------------------------------------ */
+
+/**
+ * 請求書を出せるか。金額が確定しているときだけ出す
+ * （「別途お見積り」の項目がある・合計10台以上の直接相談は、金額確定後に担当者から送る）
+ */
+export const canInvoice = (q) => q.units > 0 && !q.hasPending && !q.needsConsult;
+
+/** 請求書を出さない理由（画面・メールの案内文） */
+export const invoiceSkipReason = (q) => (q.needsConsult
+  ? `合計台数が${CONSULT_UNITS}台以上のため`
+  : '「別途お見積り」の項目があるため');
+
+/** 請求番号：見積番号に対応させる（W261201-ABCD-2 → INV-W261201-ABCD-2） */
+export const invoiceNo = (quoteNo) => `INV-${quoteNo}`;
+
+/** 振込期限（発行日から days 日後。既定は見積の有効期限と同じ日） */
+export const paymentDue = (issued, days = QUOTE_VALID_DAYS) => addDays(issued, days);
+
+/** 振込先を1行で（メール用） */
+export const bankText = (b) => `${b.name} ${b.branch} ${b.type} ${b.number} ${b.holder}`;
+
+/** 注文書の送り先（注文書とメールで同じ文面） */
+export const ORDER_RETURN = [
+  ['FAX', ISSUER.fax],
+  ['メール', `${ISSUER.email}（スキャン・撮影したPDF・画像で可）`],
+  ['郵送', `${ISSUER.postal} ${ISSUER.address} ${ISSUER.name} ${ISSUER.dept}`],
 ];
 
 /* ------------------------------------------------------------------

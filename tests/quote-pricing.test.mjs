@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   calculateQuote, deliveryPeriods, timingLabel, validateForQuote, validateCart, validateCustomer,
   itemUnitPrice, zoneOf, makeQuoteNo, quoteExpiry, normalizeQty,
+  canInvoice, invoiceSkipReason, invoiceNo, paymentDue,
 } from '../scripts/quote/pricing.js';
 import { ZONES, PREFECTURES } from '../scripts/quote/master.js';
 import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
@@ -121,4 +122,21 @@ test('その他のヘルパー', () => {
   assert.equal(normalizeQty(500), 99);
   assert.match(makeQuoteNo({ y: 2026, m: 12, d: 1 }, [0, 1, 2, 3]), /^W261201-ABCD$/);
   assert.deepEqual(quoteExpiry({ y: 2026, m: 12, d: 15 }), { y: 2027, m: 1, d: 14 });
+});
+
+test('請求書は金額が確定しているときだけ出す。請求番号は見積番号に対応、振込期限は既定で有効期限と同じ日', () => {
+  const base = { delivery: { prefecture: '東京都', method: 'ship', remote: false }, install: { mode: 'self' } };
+  assert.equal(canInvoice(calc({ ...base, items: [item({ qty: 2 })] })), true);
+  const pending = calc({ ...base, items: [item({ pole: true })] });
+  assert.equal(canInvoice(pending), false);
+  assert.match(invoiceSkipReason(pending), /別途お見積り/);
+  const many = calc({ ...base, items: [item({ qty: 10 })] });
+  assert.equal(canInvoice(many), false);
+  assert.match(invoiceSkipReason(many), /10台以上/);
+  assert.equal(canInvoice(calc({ ...base, items: [] })), false);
+
+  assert.equal(invoiceNo('W261201-ABCD-2'), 'INV-W261201-ABCD-2');
+  const issued = { y: 2026, m: 12, d: 15 };
+  assert.deepEqual(paymentDue(issued), quoteExpiry(issued));
+  assert.deepEqual(paymentDue(issued, 14), { y: 2026, m: 12, d: 29 });
 });

@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { inflateRawSync } from 'node:zlib';
 import {
   PRICE_ROWS, TEMPLATE_HEADER, tableToCsv, csvToTable, rowsToTable, validatePriceTable, diffTables,
-  parseValue, parseRate, applyRate, formatValue, getAt, templateSheets, fillSheets, FILL_HEADER,
+  parseValue, parseRate, applyRate, formatValue, getAt, templateSheets, fillSheets, FILL_HEADER, fillMissing,
 } from '../scripts/quote/price-table.js';
 import { writeXlsx, readXlsx } from '../scripts/quote/xlsx.js';
 
@@ -200,7 +200,13 @@ for row in ws.iter_rows(min_row=6):
     elif code.endswith('.extra'): row[4].value = 0
     elif code.startswith('travel.'): row[4].value = 30000
     elif code.startswith('install.'): row[4].value = 20000
-    elif code == 'setting.payment_terms': row[4].value = '月末締め翌月末 銀行振込'
+    elif code == 'setting.payment_terms': row[4].value = '前払い 銀行振込'
+    elif code == 'setting.bank_name': row[4].value = 'さくら銀行'
+    elif code == 'setting.bank_branch': row[4].value = '蒲田支店'
+    elif code == 'setting.bank_type': row[4].value = '普通預金'
+    elif code == 'setting.bank_number': row[4].value = 12345  # Excel で数値になり先頭の0が消えた
+    elif code == 'setting.bank_holder': row[4].value = 'イワシロコウギヨウ（カ'
+    elif code == 'setting.payment_due_days': row[4].value = 14
     # 登録番号は空欄のまま（任意）
 wb.save(sys.argv[2])
 `, src, out]);
@@ -217,7 +223,9 @@ wb.save(sys.argv[2])
   assert.equal(table.pole, null);
   assert.deepEqual(table.shipping.okinawa, { base: null, perExtra: null });
   assert.deepEqual(table.shipping.kanto, { base: 6000, perExtra: 0 });
-  assert.equal(table.paymentTerms, '月末締め翌月末 銀行振込');
+  assert.equal(table.paymentTerms, '前払い 銀行振込');
+  assert.deepEqual(table.bank, { name: 'さくら銀行', branch: '蒲田支店', type: '普通', number: '0012345', holder: 'イワシロコウギヨウ（カ' });
+  assert.equal(table.paymentDueDays, 14);
   assert.equal(table.invoiceRegNo, '');
   assert.equal(table.provisional, DEFAULT_PRICES.provisional, '仮価格かどうかは管理画面で決める');
 });
@@ -280,4 +288,39 @@ test('検証に通らない価格表は保存しない・KV未設定なら保存
 
   const noKv = await onRequestPut({ request: req('PUT', { body: { table: DEFAULT_PRICES } }), env: { ADMIN_TOKEN: TOKEN } });
   assert.equal(noKv.status, 503);
+});
+
+test('振込先・振込期限：入力の読み取りと、項目を足す前に保存した価格表の補い', async () => {
+  const row = (code) => PRICE_ROWS.find((r) => r.code === code);
+  assert.equal(parseValue(row('setting.bank_number'), '０１２３４５６').value, '0123456');
+  assert.ok(parseValue(row('setting.bank_number'), '12345678').error);
+  assert.ok(parseValue(row('setting.bank_number'), '').error);
+  assert.equal(parseValue(row('setting.bank_type'), '当座').value, '当座');
+  assert.ok(parseValue(row('setting.bank_type'), '定期').error);
+  assert.equal(parseValue(row('setting.payment_due_days'), '30日').value, 30);
+  assert.ok(parseValue(row('setting.payment_due_days'), '0').error);
+  assert.ok(parseValue(row('setting.payment_due_days'), '120').error);
+  assert.ok(parseValue(row('setting.bank_holder'), '').error, '口座名義は必須');
+
+  // 振込先の項目が無い、以前に保存した価格表（正式価格）でも、初期値に戻さずそのまま使う
+  const old = clone(DEFAULT_PRICES);
+  delete old.bank;
+  delete old.paymentDueDays;
+  old.arms.SAK100 = 299000;
+  assert.ok(validatePriceTable(old).length > 0);
+  const filled = fillMissing(old, DEFAULT_PRICES);
+  assert.deepEqual(validatePriceTable(filled), []);
+  assert.equal(filled.arms.SAK100, 299000);
+  assert.deepEqual(filled.bank, DEFAULT_PRICES.bank);
+
+  const kv = fakeKV();
+  await kv.put('prices:current', JSON.stringify({ table: old, meta: { version: 'v1' } }));
+  await kv.put('prices:history:v1', JSON.stringify({ table: old, meta: { version: 'v1' } }));
+  const env = { ADMIN_TOKEN: TOKEN, PRICE_STORE: kv };
+  const got = await (await onRequestGet({ request: req('GET'), env })).json();
+  assert.equal(got.source, 'kv');
+  assert.equal(got.table.arms.SAK100, 299000);
+  assert.equal(got.table.paymentDueDays, DEFAULT_PRICES.paymentDueDays);
+  const ver = await (await onRequestGet({ request: req('GET', { query: '?version=v1' }), env })).json();
+  assert.deepEqual(validatePriceTable(ver.table), [], '履歴から戻すときも補う');
 });

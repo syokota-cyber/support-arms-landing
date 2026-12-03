@@ -1,9 +1,10 @@
 /**
- * Cloudflare Pages Function: Web見積（/quote/）の見積書発行
+ * Cloudflare Pages Function: Web見積（/quote/）の見積書・注文書・請求書の発行
  *
- * 見積書（PDF）を表示する直前に呼ばれる。問い合わせフォーム（contact.js）と同じ方針で:
+ * 帳票（PDF）を表示する直前に呼ばれる。問い合わせフォーム（contact.js）と同じ方針で:
  *   1. Turnstile（ボット判定）と入力チェック
- *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行
+ *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行。
+ *      金額が確定していれば（別途お見積り・10台以上の相談がなければ）請求番号と振込期限も決める
  *   3. お客様へ自動返信（お礼＋見積の控え）を先に送り、成否を記録
  *   4. customer@ へ管理通知（明細＋自動返信の成否と写し）。これが失敗したら発行失敗として返す
  *   5. Googleスプレッドシート（GAS）・WordPress共有ポータルへ記録（失敗しても発行は止めない）
@@ -22,6 +23,7 @@
 
 import {
   calculateQuote, validateForQuote, quoteConditions, quoteNotes, formatDate, makeQuoteNo, yen, zoneOf,
+  canInvoice, invoiceNo, invoiceSkipReason, paymentDue, bankText, ORDER_RETURN,
 } from '../../scripts/quote/pricing.js';
 import { CONSULT_UNITS, ISSUER } from '../../scripts/quote/master.js';
 import { loadPrices } from '../_lib/prices.js';
@@ -87,6 +89,34 @@ export function quoteBlock(state, q, quoteNo, issued, P) {
   ].join('\n');
 }
 
+/** 請求書の内容。金額が確定していないときは null（請求書は担当者から後日送る） */
+export const makeInvoice = (q, quoteNo, issued, P) => (canInvoice(q)
+  ? { no: invoiceNo(quoteNo), due: paymentDue(issued, P.paymentDueDays) }
+  : null);
+
+/** メール本文に入れる「ご注文・お支払い」（お客様向け） */
+export function paymentBlock(q, invoice, P) {
+  return [
+    '【ご注文について】',
+    '・ご注文の際は、発行画面から印刷できる「注文書」にご記入・ご捺印のうえ、次のいずれかでお送りください。',
+    ...ORDER_RETURN.map(([k, v]) => `  ${k}：${v}`),
+    '',
+    '【お支払いについて】',
+    `・支払条件：${P.paymentTerms}`,
+    ...(invoice
+      ? [
+        '・請求書も発行画面から印刷できます。ご注文後、振込期限までに下記口座へお振込みください。',
+        `  請求番号：${invoice.no}`,
+        `  ご請求金額（税込）：${yen(q.total)}`,
+        `  振込期限：${formatDate(invoice.due)}`,
+        `  振込先：${bankText(P.bank)}`,
+        '・振込手数料はお客様にてご負担ください。',
+        ...(P.provisional ? ['※ テスト版のため、振込先はダミーです。お振込みにならないでください。'] : []),
+      ]
+      : [`・${invoiceSkipReason(q)}、請求書は金額が確定してから担当者よりお送りします。`]),
+  ].join('\n');
+}
+
 const SIGNATURE = `─────────────────────────────
 ${ISSUER.name}
 ${ISSUER.dept}
@@ -96,7 +126,7 @@ https://support-arm.com
 ─────────────────────────────`;
 
 /** お客様への自動返信（お礼＋控え） */
-export function customerMail(state, q, quoteNo, issued, P) {
+export function customerMail(state, q, quoteNo, issued, P, invoice = makeInvoice(q, quoteNo, issued, P)) {
   const c = state.customer;
   const test = P.provisional
     ? '【テスト送信】このメールはテスト版のWeb見積から送信されています。記載の金額は仮価格です。\n\n'
@@ -105,7 +135,7 @@ export function customerMail(state, q, quoteNo, issued, P) {
 ${c.name} 様
 
 この度はサポートアームのWeb見積をご利用いただき、誠にありがとうございます。
-以下の内容でお見積書を発行いたしましたので、控えとしてお送りいたします。
+以下の内容でお見積書・注文書${invoice ? '・請求書' : ''}を発行いたしましたので、控えとしてお送りいたします。
 
 ご入力内容を確認のうえ、弊社営業より直接ご連絡させていただく場合があります。
 あらかじめご了承ください。
@@ -114,8 +144,12 @@ ${c.name} 様
 ${quoteBlock(state, q, quoteNo, issued, P)}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+${paymentBlock(q, invoice, P)}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 ・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
-・お見積書（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
+・お見積書・注文書${invoice ? '・請求書' : ''}（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
 
 ※ このメールは自動送信されています。
   本メールへの返信はできませんのでご了承ください。
@@ -129,7 +163,7 @@ ${SIGNATURE}`;
 }
 
 /** customer@ への管理通知（明細＋自動返信の成否と写し） */
-export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt }) {
+export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice = makeInvoice(q, quoteNo, issued, P) }) {
   const c = state.customer;
   const flags = [
     P.provisional ? '【テスト】' : '',
@@ -156,6 +190,9 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
 ■ 業種・職種: ${c.jobRole}
 ■ 見積書の用途: ${c.purpose}
 ■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
+■ 請求書: ${invoice
+    ? `発行済み（請求番号 ${invoice.no}／振込期限 ${formatDate(invoice.due)}）`
+    : `未発行（${invoiceSkipReason(q)}）。金額が確定したら、担当者から請求書をお送りください。`}
 ${alerts.length ? `\n${alerts.join('\n')}\n` : ''}
 ━━━━━━━━ お見積内容 ━━━━━━━━
 ${quoteBlock(state, q, quoteNo, issued, P)}
@@ -224,6 +261,7 @@ export async function onRequestPost(context) {
   const { table: P } = await loadPrices(env);
   const q = calculateQuote(state, P);
   const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)));
+  const invoice = makeInvoice(q, quoteNo, issued, P);
 
   if (!dryRun && !env.RESEND_API_KEY) {
     console.error('RESEND_API_KEY is not set');
@@ -250,7 +288,7 @@ export async function onRequestPost(context) {
   };
 
   // --- 3. お客様へ自動返信（先に送って成否を記録） ---
-  const autoReply = customerMail(state, q, quoteNo, issued, P);
+  const autoReply = customerMail(state, q, quoteNo, issued, P, invoice);
   const autoReplySent = await send({
     from: 'サポートアーム 岩代工業 <noreply@support-arm.com>',
     to: [state.customer.email],
@@ -260,7 +298,7 @@ export async function onRequestPost(context) {
   const autoReplyAt = autoReplySent ? stampJST() : '';
 
   // --- 4. customer@ へ管理通知（最重要。失敗したら発行失敗） ---
-  const admin = adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt });
+  const admin = adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice });
   const adminSent = await send({
     from: 'サポートアーム Web見積 <noreply@support-arm.com>',
     to: [env.QUOTE_NOTIFY_TO || NOTIFY_TO_DEFAULT],
@@ -301,6 +339,8 @@ export async function onRequestPost(context) {
     remarks: c.remarks,
     attach_ref: state.attachRef ? 'あり' : 'なし',
     auto_reply_sent: autoReplySent ? 'sent' : 'failed',
+    invoice_no: invoice ? invoice.no : '',
+    payment_due: invoice ? formatDate(invoice.due) : '',
   };
   const wpPayload = {
     record_only: 1,
@@ -385,7 +425,9 @@ export async function onRequestPost(context) {
     issued,
     quote: q,
     // 見積書の描画に使う価格表の設定（金額そのものは q に入っている）
-    terms: { provisional: P.provisional, paymentTerms: P.paymentTerms, invoiceRegNo: P.invoiceRegNo },
+    terms: { provisional: P.provisional, paymentTerms: P.paymentTerms, invoiceRegNo: P.invoiceRegNo, bank: P.bank },
+    // 請求書（金額が確定していないときは null。画面では「担当者から後日」と案内する）
+    invoice,
     autoReplySent,
     ...(dryRun ? { dryRun: true, outbox } : {}),
   });

@@ -14,12 +14,17 @@
  *   shipping: { <エリア>: { base, perExtra } },   // 運賃 = base + perExtra ×（台数−1）。null なら別途
  *   travel:   { <エリア>: number | null },        // 取付工事の出張費
  *   install:  { wall, ceiling },                  // 取付工事の1台あたり作業費
- *   paymentTerms: '別途協議',
+ *   paymentTerms: '前払い（銀行振込）',
  *   invoiceRegNo: '',                             // 適格請求書発行事業者 登録番号（空なら印字しない）
+ *   bank: { name, branch, type, number, holder }, // 請求書の振込先（type は「普通」「当座」、number は7桁）
+ *   paymentDueDays: 30,                           // 請求書の振込期限（発行日から何日後）
  * }
+ *
+ * あとから増やした項目には fallback: true を付ける。保存済みの価格表にその項目が無いときは、
+ * 初期値で補ってから使う（fillMissing）。補わないと検証に落ち、見積が初期値（仮価格）に戻ってしまうため。
  */
 
-import { MOUNTS, DIAMETERS, HOODS, ZONES, PREFECTURES } from './master.js';
+import { MOUNTS, DIAMETERS, HOODS, ZONES, PREFECTURES, QUOTE_VALID_DAYS } from './master.js';
 import { STYLE } from './xlsx.js';
 
 const MAX_YEN = 99_999_999;
@@ -86,16 +91,44 @@ export const PRICE_ROWS = (() => {
   rows.push({ code: 'setting.provisional', group: '設定', label: '仮価格の表示（1＝仮価格として表示／0＝正式価格）', path: ['provisional'], kind: 'flag', adminOnly: true });
   rows.push({
     code: 'setting.payment_terms', group: '見積書の記載', label: '支払条件', path: ['paymentTerms'], kind: 'text', max: 60,
-    desc: '見積書の「支払条件」欄にそのまま印字する文言。例：月末締め翌月末 銀行振込',
+    desc: '見積書・注文書の「支払条件」欄とお客様へのメールにそのまま印字する文言。請求書は前払いの形で発行します。例：前払い（銀行振込）',
   });
   rows.push({
     code: 'setting.invoice_reg_no', group: '見積書の記載', label: '適格請求書発行事業者 登録番号', path: ['invoiceRegNo'], kind: 'regNo',
-    desc: 'インボイス制度の登録番号（T＋13桁）。見積書の発行元欄に印字します。分からなければ空欄で構いません。',
+    desc: 'インボイス制度の登録番号（T＋13桁）。見積書・請求書の発行元欄に印字します。分からなければ空欄で構いません。',
+  });
+  const BANK = '請求書の記載';
+  rows.push({
+    code: 'setting.bank_name', group: BANK, label: '振込先 銀行名', path: ['bank', 'name'], kind: 'text', max: 30, fallback: true,
+    desc: '請求書の「お振込先」に印字する銀行名。例：○○銀行',
+  });
+  rows.push({
+    code: 'setting.bank_branch', group: BANK, label: '振込先 支店名', path: ['bank', 'branch'], kind: 'text', max: 30, fallback: true,
+    desc: '振込先の支店名。支店番号を併記しても構いません。例：○○支店（123）',
+  });
+  rows.push({
+    code: 'setting.bank_type', group: BANK, label: '振込先 口座種別', path: ['bank', 'type'], kind: 'accountType', fallback: true,
+    desc: '「普通」または「当座」。',
+  });
+  rows.push({
+    code: 'setting.bank_number', group: BANK, label: '振込先 口座番号', path: ['bank', 'number'], kind: 'accountNo', fallback: true,
+    desc: '7桁の口座番号。先頭の0も含めて記入してください（例：0123456）。',
+  });
+  rows.push({
+    code: 'setting.bank_holder', group: BANK, label: '振込先 口座名義', path: ['bank', 'holder'], kind: 'text', max: 60, fallback: true,
+    desc: '通帳どおりの口座名義（カナ）。例：イワシロコウギヨウ（カ',
+  });
+  rows.push({
+    code: 'setting.payment_due_days', group: BANK, label: '振込期限（発行日から何日後）', path: ['paymentDueDays'], kind: 'days', fallback: true,
+    desc: `請求書の振込期限を、発行日から何日後にするか。見積の有効期限（${QUOTE_VALID_DAYS}日）と同じにすると、有効期限内のお振込みになります。`,
   });
   return rows;
 })();
 
 const ROW_BY_CODE = new Map(PRICE_ROWS.map((r) => [r.code, r]));
+
+/** 全角の数字・小数点を半角に */
+const toHalf = (s) => s.replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 /** 記入用シートの「記入のしかた」 */
 export const FILL_HINTS = {
@@ -103,15 +136,24 @@ export const FILL_HINTS = {
   yenOrBlank: '必須。金額（円・税抜）、または案件ごとに見積もるなら「別途」',
   text: '必須。文字で',
   regNo: '任意。T＋13桁（未登録・不明なら空欄）',
+  accountType: '必須。「普通」または「当座」',
+  accountNo: '必須。7桁の数字（先頭の0も）',
+  days: '必須。日数を数字で（1〜90）',
 };
 
 export const HINTS = {
   yen: '金額（円・税抜）',
   yenOrBlank: '金額 または「別途」（＝別途お見積り）',
   flag: '1＝仮価格として表示／0＝正式価格',
-  text: '文字（見積書に印字）',
+  text: '文字（帳票に印字）',
   regNo: 'T＋13桁。消すときは「なし」',
+  accountType: '普通／当座',
+  accountNo: '7桁の数字',
+  days: '日数（1〜90）',
 };
+
+/** 文字として扱う項目（Excel では文字の記入欄にする。口座番号の先頭の0が消えないように） */
+export const isTextKind = (kind) => ['text', 'regNo', 'accountType', 'accountNo'].includes(kind);
 
 /* ---------- 値の出し入れ ---------- */
 
@@ -123,10 +165,20 @@ function setAt(table, path, value) {
   o[path.at(-1)] = value;
 }
 
+/** あとから増やした項目（fallback: true）が保存済みの価格表に無ければ、defaults の値で補う */
+export function fillMissing(table, defaults) {
+  if (!table || typeof table !== 'object') return table;
+  const out = JSON.parse(JSON.stringify(table));
+  for (const row of PRICE_ROWS) {
+    if (row.fallback && getAt(out, row.path) === undefined) setAt(out, row.path, getAt(defaults, row.path));
+  }
+  return out;
+}
+
 /** 価格表の値 → 画面・CSVに出す文字 */
 export function formatValue(row, v) {
   if (row.kind === 'flag') return v ? '1' : '0';
-  if (row.kind === 'text' || row.kind === 'regNo') return v ?? '';
+  if (isTextKind(row.kind)) return v ?? '';
   return v === null || v === undefined ? '' : String(v);
 }
 
@@ -147,8 +199,23 @@ export function parseValue(row, raw) {
     if (!s || s === 'なし') return { value: '' };
     return /^T\d{13}$/.test(s) ? { value: s } : { error: 'T＋13桁の数字で入れてください（例：T1234567890123）' };
   }
+  if (row.kind === 'accountType') {
+    const t = s.replace(/預金$/, '');
+    return t === '普通' || t === '当座' ? { value: t } : { error: '「普通」または「当座」と入れてください' };
+  }
+  if (row.kind === 'accountNo') {
+    // Excel で数値として保存されると先頭の0が消えるので、7桁に満たなければ0で埋める
+    const d = toHalf(s).replace(/[-\s]/g, '');
+    return /^\d{1,7}$/.test(d) ? { value: d.padStart(7, '0') } : { error: '口座番号は7桁の数字で入れてください（例：0123456）' };
+  }
+  if (row.kind === 'days') {
+    const d = toHalf(s).replace(/日(後)?$/, '');
+    if (!/^\d+$/.test(d)) return { error: '日数を数字で入れてください（例：30）' };
+    const v = Number(d);
+    return v >= 1 && v <= 90 ? { value: v } : { error: '1〜90日の範囲で入れてください' };
+  }
   // 金額：「320,000」「¥320000」「320000円」「３２００００」も受け付ける。「別途」は別途お見積り
-  const n = s.replace(/[,，¥￥円\s]/g, '').replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const n = toHalf(s.replace(/[,，¥￥円\s]/g, ''));
   if (!n || n === '別途' || n === '別途お見積り') {
     return row.kind === 'yenOrBlank' ? { value: null } : { error: n ? 'この項目は「別途」にできません。金額を入れてください' : '金額を入れてください' };
   }
@@ -216,7 +283,7 @@ export function fillSheets({ exportedAt = '' } = {}) {
   const body = rows.map((row, i) => {
     const first = row.group !== group;
     group = row.group;
-    const isText = row.kind === 'text' || row.kind === 'regNo';
+    const isText = isTextKind(row.kind);
     return [
       { v: i + 1, s: STYLE.muted },
       { v: row.group, s: first ? STYLE.group : STYLE.muted },
@@ -244,8 +311,9 @@ export function fillSheets({ exportedAt = '' } = {}) {
     '3. 運賃・取付出張費・支柱は、決まった金額がなく案件ごとに見積もる場合「別途」と書きます（見積書では「別途お見積り」と表示）。',
     '4. 運賃の「2台目以降」は、2台目から1台増えるごとに加算する金額です。追加しない場合は 0 と書きます。',
     '5. 運賃・出張費のエリアに含まれる都道府県は「エリアと都道府県」シートを見てください。',
-    '6. 灰色の列（No.・コード）は変更しないでください。行の削除・追加もしないでください。',
-    '7. 記入が終わったら、記入者・記入日を入れて保存し、Web見積の管理担当に渡してください。',
+    '6. 「請求書の記載」（振込先の口座・振込期限）は、請求書にそのまま印字されます。経理の担当者に確認してから記入してください。',
+    '7. 灰色の列（No.・コード）は変更しないでください。行の削除・追加もしないでください。',
+    '8. 記入が終わったら、記入者・記入日を入れて保存し、Web見積の管理担当に渡してください。',
     '',
     '【管理担当の方へ】',
     '・管理画面（/quote/admin/）の「アップロード」から、このファイル（.xlsx のまま）を読み込みます。',
