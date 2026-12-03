@@ -15,6 +15,33 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
 
+/* ---------- プレビュー環境の表示 ----------
+ * 社内確認用のプレビュー（*.support-arms-landing.pages.dev）で開いたときは、画面の「本番」を
+ * 「このプレビュー環境」と言い換える。プレビューで反映しても公開サイトの価格は変わらないため。 */
+const PREVIEW = location.hostname.endsWith('.support-arms-landing.pages.dev');
+const envText = (s) => (PREVIEW ? s.replace(/本番の値/g, 'プレビューの値').replace(/本番/g, 'このプレビュー環境') : s);
+
+function relabelForPreview() {
+  if (!PREVIEW) return;
+  const fix = (root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeValue.includes('本番')) n.nodeValue = envText(n.nodeValue);
+    }
+  };
+  fix(document.body);
+  // 後から描き直される部分（状態・変更点・お知らせなど）も言い換える
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === 'characterData') { if (m.target.nodeValue.includes('本番')) m.target.nodeValue = envText(m.target.nodeValue); }
+      else m.addedNodes.forEach((n) => (n.nodeType === Node.TEXT_NODE ? fix(n.parentNode || n) : n.nodeType === Node.ELEMENT_NODE && fix(n)));
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  document.title = `【プレビュー】${document.title}`;
+  $('previewBanner').hidden = false;
+}
+relabelForPreview();
+
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
 let current = null;   // 本番の価格表（サーバーから取得）
 let draft = null;     // 編集中の価格表
@@ -167,7 +194,7 @@ function downloadXlsx(table, name, sourceLabel) {
   saveBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
 }
 
-const sourceLabel = () => (info.source === 'kv'
+const sourceLabel = () => envText(info.source === 'kv'
   ? `本番の価格表（${fmtTime(info.meta?.savedAt)}${info.meta?.note ? `・${info.meta.note}` : ''}）`
   : '本番の価格表（初期値）');
 
