@@ -144,6 +144,8 @@ const fromUTC = (t) => {
   return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
 };
 export const addDays = (date, days) => fromUTC(toUTC(date) + days * 86400000);
+/** a が b より前の日か */
+export const dateBefore = (a, b) => toUTC(a) < toUTC(b);
 const lastDayOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 export const formatDate = ({ y, m, d }) => `${y}年${m}月${d}日`;

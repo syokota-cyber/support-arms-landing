@@ -13,7 +13,7 @@ import {
 import {
   totalUnits, modelCode, sameConfig, normalizeQty, zoneOf,
   deliveryPeriods, timingLabel, validateCart, validateCustomer, quoteConditions, quoteNotes,
-  formatDate, yen, invoiceSkipReason, canInvoice, ORDER_RETURN, needsDeliveryAddress,
+  formatDate, yen, invoiceSkipReason, canInvoice, ORDER_RETURN, needsDeliveryAddress, quoteExpiry,
 } from './pricing.js';
 import { TURNSTILE_SITE_KEY } from './config.js';
 import {
@@ -669,6 +669,7 @@ function bindEvents() {
   bindIssueDialog();
 
   $('backToEditBtn').addEventListener('click', () => showView('builder'));
+  $('docOrderBtn').addEventListener('click', () => openIssue('order'));
   $('printBtn').addEventListener('click', () => {
     track('quote_print', { attach_ref: state.attachRef, docs: printedDocs().join(',') });
     window.print();
@@ -859,14 +860,14 @@ function bindIssueDialog() {
 }
 
 /** 送信する内容（金額は送らない。サーバーで計算し直す） */
-const issuePayload = () => ({
+const issuePayload = (kind = issueKind) => ({
   items: state.items.map(({ mount, diameter, hood, pole, qty }) => ({ mount, diameter, hood, pole, qty })),
   delivery: state.delivery,
   install: state.install,
   timing: state.timing,
   customer: Object.fromEntries(Object.entries(state.customer).map(([k, v]) => [k, v.trim()])),
-  attachRef: issueKind === 'quote' && state.attachRef,
-  kind: issueKind,
+  attachRef: kind === 'quote' && state.attachRef,
+  kind,
 });
 
 /** 注文のときだけ使う登録項目（見積書には載らない） */
@@ -882,6 +883,17 @@ const contentHash = ({ kind, attachRef, customer, ...content }) => JSON.stringif
 });
 /** 注文書まで同じかどうか（住所などを直したら注文書を作り直す） */
 const fullHash = ({ kind, attachRef, ...content }) => JSON.stringify(content);
+/**
+ * 見積そのもの（構成・配送・取付・時期・会社名）が同じかどうか。ご担当者が違っても同じ見積とみなす
+ * （見積を取った方と、再表示リンクから注文する購買部の方が違うことがあるため）
+ */
+const quoteKey = ({ items, delivery, install, timing, customer }) => JSON.stringify({ items, delivery, install, timing, company: customer.company });
+
+/** 発行結果を、次の発行（同じ内容なら再送しない・番号を揃える）のために覚えておく */
+const rememberIssued = (payload, kind, result) => localStorage.setItem(ISSUED_KEY, JSON.stringify({
+  hash: contentHash(payload), full: fullHash(payload), key: quoteKey(payload),
+  email: payload.customer.email.toLowerCase(), kind, result,
+}));
 
 const loadIssued = () => {
   try { return JSON.parse(localStorage.getItem(ISSUED_KEY) || 'null'); } catch { return null; }
@@ -906,6 +918,9 @@ async function submitIssue() {
   const last = loadIssued();
   const sameContent = !!last && last.hash === hash && last.email === payload.customer.email.toLowerCase();
   const sameOrder = sameContent && last.kind === 'order' && last.full === full;
+  // 保存済みの見積（再表示リンクのトークンあり・有効期限内）と同じ内容の注文は、トークンを送って番号を揃える
+  const linked = issueKind === 'order' && !!last && last.key === quoteKey(payload) && !!last.result.token && !last.result.expired
+    ? last.result.token : undefined;
   if (sameContent && (issueKind === 'quote' || sameOrder)) {
     $('issueDialog').close();
     showDocument(last.result, issueKind, { reused: true });
@@ -935,6 +950,7 @@ async function submitIssue() {
         // 同じ方の再発行なら、前回の番号に版数を付けてもらう（同じ内容の注文なら番号をそのまま使う）
         prevQuoteNo: last && last.email === payload.customer.email.toLowerCase() ? last.result.quoteNo : undefined,
         keepQuoteNo: sameContent || undefined,
+        token: linked,
         // 番号を揃えるのは金額も同じときだけ（間に価格が改定されていたらサーバーが版数を上げる）
         prevTotal: sameContent ? last.result.quote.total : undefined,
       }),
@@ -947,7 +963,7 @@ async function submitIssue() {
       track('quote_issue_failed', { status: res.status });
       return;
     }
-    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, full, email: payload.customer.email.toLowerCase(), kind: issueKind, result }));
+    rememberIssued(payload, issueKind, result);
     track(issueKind === 'order' ? 'quote_order_issue' : 'quote_issue', {
       value: result.quote.total, currency: 'JPY', units: result.quote.units,
       has_pending: result.quote.hasPending, attach_ref: payload.attachRef, revised: result.revised,
@@ -978,7 +994,7 @@ const DOCS = [
  * サーバーが計算・発行した内容で帳票を描画する
  * kind 'quote'：見積書（＋参考資料） / 'order'：見積書・注文書・請求書
  */
-function showDocument(result, kind = 'quote', { reused = false } = {}) {
+function showDocument(result, kind = 'quote', { reused = false, fromLink = false } = {}) {
   const terms = result.terms || { provisional: true, paymentTerms: '別途協議', invoiceRegNo: '' };
   const isOrder = kind === 'order' && !!result.invoice && !!terms.bank;
   const invoice = isOrder ? result.invoice : null;
@@ -1002,9 +1018,21 @@ function showDocument(result, kind = 'quote', { reused = false } = {}) {
 
   const docs = isOrder ? '見積書・注文書・請求書' : '見積書';
   // 同じ内容の再表示ではメールを送り直さないので、そのとおりに伝える
-  $('issuedNotice').textContent = reused
-    ? `前回発行した見積番号 ${result.quoteNo} の${docs}を表示しています（控えは発行時に ${state.customer.email} 宛てにお送りしています）。`
-    : `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
+  if (fromLink) {
+    $('issuedNotice').textContent = `見積番号 ${result.quoteNo}（発行日 ${formatDate(result.issued)}）の${docs}を表示しています。`;
+  } else if (reused) {
+    $('issuedNotice').textContent = `前回発行した見積番号 ${result.quoteNo} の${docs}を表示しています（控えは発行時に ${state.customer.email} 宛てにお送りしています）。`;
+  } else {
+    $('issuedNotice').textContent = `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
+  }
+  const warnings = [
+    result.repriced ? `見積の発行後に価格が改定されたため、金額が変わりました（見積番号は ${result.quoteNo} です）。内容をご確認ください。` : '',
+    !isOrder && result.expired ? `この見積の有効期限（${formatDate(quoteExpiry(result.issued))}）は過ぎています。ご注文の際は「← 内容を修正する」から、見積書を発行し直してください。` : '',
+  ].filter(Boolean);
+  $('docWarning').hidden = !warnings.length;
+  $('docWarning').textContent = warnings.join(' ');
+  // 見積書だけを表示しているときは、ここから続けて注文できる（金額が確定していて、有効期限内のとき）
+  $('docOrderBtn').hidden = isOrder || !!result.expired || !canInvoice(q);
   // 注文のときは、このあと何をすればよいかを示す
   $('nextSteps').hidden = !isOrder;
   if (isOrder) {
@@ -1311,6 +1339,49 @@ function showView(view) {
 
 /* ------------------------------------------------------------------ */
 
+/**
+ * 控えメールの再表示リンク（/quote/?t=<トークン>）から開いたとき：保存した見積・注文を読み込んで帳票を表示する。
+ * 別のパソコン・別の方（購買部など）でも、ここから同じ見積番号のまま注文書・請求書を発行できる
+ */
+async function openFromLink(token) {
+  // トークンはアドレス欄に残さない（ブックマーク・画面共有・計測に載らないように）
+  history.replaceState(null, '', location.pathname);
+  let data;
+  try {
+    const res = await fetch(`/api/quote-view?t=${encodeURIComponent(token)}`);
+    data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error);
+  } catch (e) {
+    $('linkError').textContent = `${e.message || 'お見積りを読み込めませんでした。通信状況をご確認のうえ、もう一度リンクを開いてください。'}お手数ですが、下の画面から構成を選んで見積書を発行し直してください。`;
+    $('linkError').hidden = false;
+    $('linkError').scrollIntoView({ block: 'center' });
+    track('quote_link_error');
+    return;
+  }
+
+  // この見積の内容をカートに読み込む（このパソコンで作りかけのカートは置き換わる）
+  const kind = data.order ? 'order' : 'quote';
+  const src = data.state;
+  state.items = src.items.map((it, i) => ({ id: `link-${i}`, ...it }));
+  state.delivery = { ...src.delivery };
+  state.install = { ...src.install };
+  state.timing = { ...src.timing };
+  state.customer = { ...defaultState().customer, ...src.customer, ...(data.order ? data.order.customer : {}) };
+  state.attachRef = !!src.attachRef;
+  editingId = state.items.at(-1)?.id ?? null;
+  save();
+  hydrateForm();
+  renderAll();
+
+  const result = data.order
+    ? { ...data.order, token: data.token, expired: data.expired }
+    : { quoteNo: data.quoteNo, issued: data.issued, quote: data.quote, terms: data.terms, invoice: null, token: data.token, expired: data.expired };
+  // 有効期限内なら、ここから同じ見積番号で注文できるように覚えておく
+  if (!data.expired || data.order) rememberIssued(issuePayload(kind), kind, result);
+  showDocument(result, kind, { fromLink: true });
+  track('quote_link_open', { kind, expired: data.expired });
+}
+
 // 保存済みのカートがあれば、最後の行を編集中にして開く
 editingId = state.items.at(-1)?.id ?? null;
 buildOptions();
@@ -1319,3 +1390,5 @@ hydrateForm();
 bindEvents();
 renderAll();
 observeSteps();
+const linkToken = new URLSearchParams(location.search).get('t');
+if (linkToken) openFromLink(linkToken);

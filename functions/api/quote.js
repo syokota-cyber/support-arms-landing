@@ -8,7 +8,9 @@
  *   1. Turnstile（ボット判定）と入力チェック
  *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行。
  *      注文なら請求番号と振込期限も決める。見積書だけ発行した内容をそのまま注文するときは
- *      （keepQuoteNo）、稟議に使った見積書と番号が揃うよう、見積番号を変えない
+ *      （再表示リンクの token、または同じブラウザからの keepQuoteNo）、稟議に使った見積書と番号が揃うよう、
+ *      見積番号を変えない（金額が変わっていれば版数を上げる）
+ *   3. 見積・注文を QUOTE_STORE（KV）に保存し、控えメールに再表示リンクを入れる（functions/_lib/quote-store.js）
  *   3. お客様へ自動返信（お礼＋見積の控え）を先に送り、成否を記録
  *   4. customer@ へ管理通知（明細＋自動返信の成否と写し）。これが失敗したら発行失敗として返す
  *   5. Googleスプレッドシート（GAS）・WordPress共有ポータルへ記録（失敗しても発行は止めない）
@@ -23,12 +25,14 @@
  *   QUOTE_MAIL_DRY_RUN    "1" のときメール・GAS・WPを送らず、送る予定の内容を返す（ローカル確認用。本番では設定しない）
  * バインディング
  *   PRICE_STORE           KV。管理画面（/quote/admin/）で登録した価格表。未設定なら _lib/default-prices.js
+ *   QUOTE_STORE           KV。発行した見積・注文（再表示リンク用・180日で自動削除）。未設定ならリンクを付けない
  */
 
 import {
   calculateQuote, validateForQuote, quoteConditions, quoteNotes, formatDate, makeQuoteNo, yen, zoneOf,
-  canInvoice, invoiceNo, invoiceSkipReason, paymentDue, bankText, ORDER_RETURN,
+  canInvoice, invoiceNo, invoiceSkipReason, paymentDue, bankText, ORDER_RETURN, quoteExpiry, dateBefore,
 } from '../../scripts/quote/pricing.js';
+import { loadRecord, saveRecord, newToken, viewUrl, RETENTION_DAYS } from '../_lib/quote-store.js';
 import { CONSULT_UNITS, ISSUER } from '../../scripts/quote/master.js';
 import { loadPrices } from '../_lib/prices.js';
 import { sanitize } from '../_lib/quote-input.js';
@@ -137,7 +141,7 @@ https://support-arm.com
  * お客様への自動返信（お礼＋控え）
  * invoice があれば注文（注文書・請求書も発行）、null なら見積書だけ
  */
-export function customerMail(state, q, quoteNo, issued, P, invoice = null) {
+export function customerMail(state, q, quoteNo, issued, P, invoice = null, link = '') {
   const c = state.customer;
   const test = P.provisional
     ? '【テスト送信】このメールはテスト版のWeb見積から送信されています。記載の金額は仮価格です。\n\n'
@@ -159,6 +163,11 @@ ${invoice ? `${paymentBlock(q, invoice, P)}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+` : ''}${link ? `■ ${invoice ? '注文書・請求書の再表示' : '見積書の再表示・ご注文'}はこちら
+${link}
+・別のパソコンからも表示できます。${invoice ? '' : '社内の発注ご担当の方へこのメールを転送いただくと、同じ見積番号のままご注文いただけます。'}
+・リンクの有効期間は発行から${RETENTION_DAYS}日です。リンクを知っている方は内容を表示できますので、社外への転送はお控えください。
+
 ` : ''}・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
 ・${invoice ? 'お見積書・注文書・請求書' : 'お見積書'}（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
 ${invoice ? '' : `・ご注文の際は、Web見積の「注文書・請求書を発行する」ボタンから、注文書・請求書を発行できます（金額が確定している場合）。
@@ -178,7 +187,9 @@ ${SIGNATURE}`;
 }
 
 /** customer@ への管理通知（明細＋自動返信の成否と写し） */
-export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice = null }) {
+export function adminMail(state, q, quoteNo, issued, P, {
+  revised, autoReply, autoReplySent, autoReplyAt, invoice = null, link = '', requester = null, repriced = false,
+}) {
   const c = state.customer;
   const flags = [
     P.provisional ? '【テスト】' : '',
@@ -192,6 +203,8 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
     q.hasPending ? '⚠️ 「別途お見積り」の項目があります（合計金額に含まれていません）。' : '',
     revised ? 'ℹ️ 同じお客様が内容を変更して再発行した見積です（番号の末尾が版数）。' : '',
     invoice ? '📝 注文書・請求書を発行しました。押印済みの注文書の到着と、振込期限までの入金を確認してください。' : '',
+    requester ? `ℹ️ 再表示リンクからの注文です。見積書の発行時のご担当: ${requester.name}（${requester.email}）` : '',
+    repriced ? 'ℹ️ 見積の発行後に価格が改定されたため、金額が変わり、見積番号の版数を上げています。' : '',
   ].filter(Boolean);
   const replyStatus = autoReplySent
     ? `✅ 自動返信メール：送信済み（宛先: ${c.email} / ${autoReplyAt}）`
@@ -209,6 +222,7 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
 ${invoice ? `■ 所在地: ${c.address}
 ■ 納入先住所: ${c.deliveryAddress || '（工場引取り）'}
 ` : ''}■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
+■ 帳票の表示: ${link || '（再表示リンクなし：QUOTE_STORE 未設定）'}
 ■ 発行した帳票: ${invoice
     ? `見積書・注文書・請求書（請求番号 ${invoice.no}／振込期限 ${formatDate(invoice.due)}）`
     : '見積書'}
@@ -275,6 +289,23 @@ export async function onRequestPost(context) {
   const issued = todayJST();
   const state = sanitize(body, issued);
   const kind = body.kind === 'order' ? 'order' : 'quote';
+
+  // 再表示リンクからの注文：構成・配送・取付・時期と会社名は、保存した見積のものを使う
+  // （ブラウザから届いた内容では変えさせない。ご担当者・連絡先・住所は注文する方のもの）
+  let rec = null;
+  if (kind === 'order' && body.token) {
+    rec = await loadRecord(env, body.token);
+    if (!rec) {
+      return json({ success: false, error: `見積が見つかりませんでした。リンクの有効期間（発行から${RETENTION_DAYS}日）が過ぎたか、URLが正しくない可能性があります。お手数ですが、見積書を発行し直してください。` }, 404);
+    }
+    const expiry = quoteExpiry(rec.issued);
+    if (dateBefore(expiry, issued)) {
+      return json({ success: false, error: `見積の有効期限（${formatDate(expiry)}）を過ぎているため、このリンクからはご注文いただけません。お手数ですが、見積書を発行し直してください。` }, 400);
+    }
+    Object.assign(state, { items: rec.state.items, delivery: rec.state.delivery, install: rec.state.install, timing: rec.state.timing });
+    state.customer.company = rec.state.customer.company;
+  }
+
   const errors = validateForQuote(state, kind);
   if (errors.length) return json({ success: false, error: errors[0].message, errors }, 400);
 
@@ -290,9 +321,27 @@ export async function onRequestPost(context) {
     }, 400);
   }
   // 見積書だけ発行した内容をそのまま注文するときは番号を揃える。ただし金額が変わっていたら（価格改定など）版数を上げる
-  const keep = kind === 'order' && body.keepQuoteNo === true && body.prevTotal === q.total;
-  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)), keep);
+  const rand = crypto.getRandomValues(new Uint8Array(4));
+  const repriced = !!rec && q.total !== rec.quote.total;
+  const keep = rec ? !repriced : kind === 'order' && body.keepQuoteNo === true && body.prevTotal === q.total;
+  const { quoteNo, revised } = nextQuoteNo(rec ? rec.quoteNo : body.prevQuoteNo, issued, rand, keep);
   const invoice = kind === 'order' ? makeInvoice(q, quoteNo, issued, P) : null;
+  const terms = { provisional: P.provisional, paymentTerms: P.paymentTerms, invoiceRegNo: P.invoiceRegNo, bank: P.bank };
+
+  // 保存して再表示リンクを作る（メールに入れるので先に保存する。保存できなければリンクなしで続ける）
+  const token = rec ? rec.token : newToken();
+  const orderSnapshot = invoice ? { quoteNo, issued, customer: state.customer, quote: q, terms, invoice } : null;
+  const record = rec
+    ? { ...rec, order: orderSnapshot }
+    : {
+      v: 1, token, createdAt: new Date().toISOString(), quoteNo, issued,
+      state: { items: state.items, delivery: state.delivery, install: state.install, timing: state.timing, customer: state.customer, attachRef: state.attachRef },
+      quote: q, terms, order: orderSnapshot,
+    };
+  const stored = await saveRecord(env, record);
+  const link = stored ? viewUrl(new URL(request.url).origin, token) : '';
+  // 見積を取った方と注文する方が違うとき（購買部がリンクから注文した、など）
+  const requester = rec && rec.state.customer.email.toLowerCase() !== state.customer.email.toLowerCase() ? rec.state.customer : null;
 
   if (!dryRun && !env.RESEND_API_KEY) {
     console.error('RESEND_API_KEY is not set');
@@ -319,7 +368,7 @@ export async function onRequestPost(context) {
   };
 
   // --- 3. お客様へ自動返信（先に送って成否を記録） ---
-  const autoReply = customerMail(state, q, quoteNo, issued, P, invoice);
+  const autoReply = customerMail(state, q, quoteNo, issued, P, invoice, link);
   const autoReplySent = await send({
     from: 'サポートアーム 岩代工業 <noreply@support-arm.com>',
     to: [state.customer.email],
@@ -329,7 +378,7 @@ export async function onRequestPost(context) {
   const autoReplyAt = autoReplySent ? stampJST() : '';
 
   // --- 4. customer@ へ管理通知（最重要。失敗したら発行失敗） ---
-  const admin = adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice });
+  const admin = adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice, link, requester, repriced });
   const adminSent = await send({
     from: 'サポートアーム Web見積 <noreply@support-arm.com>',
     to: [env.QUOTE_NOTIFY_TO || NOTIFY_TO_DEFAULT],
@@ -461,7 +510,10 @@ export async function onRequestPost(context) {
     issued,
     quote: q,
     // 見積書の描画に使う価格表の設定（金額そのものは q に入っている）
-    terms: { provisional: P.provisional, paymentTerms: P.paymentTerms, invoiceRegNo: P.invoiceRegNo, bank: P.bank },
+    terms,
+    // 再表示リンクのトークン（保存できなかったときは null）。金額が見積から変わっていれば repriced
+    token: stored ? token : null,
+    repriced,
     // 請求書（金額が確定していないときは null。画面では「担当者から後日」と案内する）
     invoice,
     autoReplySent,

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { onRequestPost, nextQuoteNo, todayJST } from '../functions/api/quote.js';
 import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
 import { paymentDue } from '../scripts/quote/pricing.js';
+import { onRequestGet as onViewGet } from '../functions/api/quote-view.js';
 
 const ENV = {
   TURNSTILE_SECRET_KEY: 'secret',
@@ -249,4 +250,106 @@ test('注文では電話番号・所在地・納入先住所が必須（用途�
   // 見積書だけなら、電話番号・住所は不要（用途は必須）
   assert.equal((await post(body({ customer: { ...c, tel: '', address: '', deliveryAddress: '' } }))).status, 200);
   assert.equal((await post(body({ customer: { ...c, purpose: '' } }))).status, 400);
+});
+
+/* ---------- 再表示リンク（QUOTE_STORE） ---------- */
+
+function fakeKV() {
+  const store = new Map();
+  return {
+    store,
+    async get(key, type) { const v = store.get(key); return v ? (type === 'json' ? JSON.parse(v.value) : v.value) : null; },
+    async put(key, value, opts = {}) { store.set(key, { value, opts }); },
+  };
+}
+
+test('見積書の発行を保存し、控えメールに再表示リンク。リンクから同じ見積を表示できる（180日で自動削除）', async () => {
+  const kv = fakeKV();
+  const env = { ...ENV, QUOTE_STORE: kv };
+  const data = await (await post(body(), env)).json();
+  assert.match(data.token, /^[A-Za-z0-9_-]{22}$/);
+  const saved = kv.store.get(`quote:${data.token}`);
+  assert.equal(saved.opts.expirationTtl, 180 * 24 * 60 * 60);
+  const [customer, admin] = mails();
+  const link = `https://support-arm.com/quote/?t=${data.token}`;
+  assert.ok(customer.text.includes(link), 'お客様の控えにリンク');
+  assert.match(customer.text, /このメールを転送いただくと、同じ見積番号のままご注文いただけます/);
+  assert.match(customer.text, /有効期間は発行から180日/);
+  assert.ok(admin.text.includes(`■ 帳票の表示: ${link}`));
+
+  const view = await onViewGet({ env, request: new Request(`https://support-arm.com/api/quote-view?t=${data.token}`) });
+  assert.equal(view.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  const v = await view.json();
+  assert.equal(v.quoteNo, data.quoteNo);
+  assert.equal(v.quote.total, data.quote.total);
+  assert.equal(v.state.customer.company, '株式会社テスト');
+  assert.equal(v.order, null);
+  assert.equal(v.expired, false);
+
+  // 知らないトークン・形の違うトークンは 404
+  for (const t of ['AAAAAAAAAAAAAAAAAAAAAA', '../x', '']) {
+    const r = await onViewGet({ env, request: new Request(`https://support-arm.com/api/quote-view?t=${t}`) });
+    assert.equal(r.status, 404);
+  }
+});
+
+test('リンクから別の方（購買部）が注文：見積番号はそのまま、構成・会社名は保存した見積のもの', async () => {
+  const kv = fakeKV();
+  const env = { ...ENV, QUOTE_STORE: kv };
+  const q = await (await post(body(), env)).json();
+  calls = [];
+  const buyer = {
+    ...body().customer, company: '別の会社', dept: '購買部', name: '鈴木 花子', email: 'suzuki@example.co.jp', tel: '06-1111-2222',
+  };
+  // 構成を書き換えて送っても、保存した見積の構成で計算する
+  const o = await (await post(body({ kind: 'order', token: q.token, customer: buyer, items: [{ mount: 'ceiling', diameter: 200, hood: 'none', pole: false, qty: 1 }] }), env)).json();
+  assert.equal(o.success, true);
+  assert.equal(o.quoteNo, q.quoteNo);
+  assert.equal(o.revised, false);
+  assert.equal(o.quote.total, q.quote.total);
+  assert.equal(o.token, q.token);
+  const [customer, admin] = mails();
+  assert.deepEqual(customer.to, ['suzuki@example.co.jp'], '控えは注文した方へ');
+  assert.match(customer.text, /^株式会社テスト\n購買部\n鈴木 花子 様/m, '会社名は見積のもの');
+  assert.match(admin.text, /再表示リンクからの注文です。見積書の発行時のご担当: 山田 太郎（yamada@example.co.jp）/);
+  // 保存した記録に注文が加わり、リンクを開くと注文書・請求書が出る
+  const v = await (await onViewGet({ env, request: new Request(`https://support-arm.com/api/quote-view?t=${q.token}`) })).json();
+  assert.equal(v.order.quoteNo, q.quoteNo);
+  assert.equal(v.order.invoice.no, `INV-${q.quoteNo}`);
+  assert.equal(v.order.customer.name, '鈴木 花子');
+  assert.equal(v.quote.total, q.quote.total, '見積書は発行時のまま');
+});
+
+test('リンクからの注文：価格が改定されていたら版数を上げる。有効期限切れ・見つからないリンクは受け付けない', async () => {
+  const kv = fakeKV();
+  const env = { ...ENV, QUOTE_STORE: kv };
+  const q = await (await post(body(), env)).json();
+  const key = `quote:${q.token}`;
+  const rec = JSON.parse(kv.store.get(key).value);
+
+  // 見積のときより金額が安かった（＝その後に価格改定があった）ことにする
+  kv.store.set(key, { value: JSON.stringify({ ...rec, quote: { ...rec.quote, total: rec.quote.total - 1000 } }), opts: {} });
+  const o = await (await post(body({ kind: 'order', token: q.token }), env)).json();
+  assert.equal(o.quoteNo, `${q.quoteNo}-2`);
+  assert.equal(o.repriced, true);
+  assert.match(mails().at(-1).text, /価格が改定されたため/);
+
+  // 有効期限（30日）を過ぎた見積
+  kv.store.set(key, { value: JSON.stringify({ ...rec, issued: { y: 2020, m: 1, d: 1 } }), opts: {} });
+  const expired = await post(body({ kind: 'order', token: q.token }), env);
+  assert.equal(expired.status, 400);
+  assert.match((await expired.json()).error, /有効期限（2020年1月31日）を過ぎている/);
+  const v = await (await onViewGet({ env, request: new Request(`https://support-arm.com/api/quote-view?t=${q.token}`) })).json();
+  assert.equal(v.expired, true);
+
+  const missing = await post(body({ kind: 'order', token: 'AAAAAAAAAAAAAAAAAAAAAA' }), env);
+  assert.equal(missing.status, 404);
+});
+
+test('QUOTE_STORE が未設定でも発行はできる（リンクは付けない）', async () => {
+  const data = await (await post(body())).json();
+  assert.equal(data.success, true);
+  assert.equal(data.token, null);
+  assert.ok(!mails()[0].text.includes('/quote/?t='));
+  assert.match(mails()[1].text, /■ 帳票の表示: （再表示リンクなし/);
 });
