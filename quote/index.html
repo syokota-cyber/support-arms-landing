@@ -16,13 +16,13 @@
   <!-- 仮価格の検証中は検索結果に出さない。正式公開時に外す -->
   <meta name="robots" content="noindex, nofollow">
   <title>Web見積｜サポートアーム｜岩代工業</title>
-  <meta name="description" content="サポートアームの構成・数量・配送先・取付方法を選ぶだけで、社内稟議用の見積書をその場で作成できます。">
+  <meta name="description" content="サポートアームの構成・数量・配送先・取付方法を選ぶだけで、社内稟議用の見積書をその場で作成できます。そのまま注文書・請求書の発行も可能です。">
   <link rel="icon" href="/assets/images/company/support-arm-favicon.svg" type="image/svg+xml">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles/quote.css?v=20261203a">
+  <link rel="stylesheet" href="/styles/quote.css?v=20261203b">
 </head>
 <body>
 
@@ -243,8 +243,15 @@
           <p class="q-summary__pending" id="sumPending" hidden>「別途お見積り」の項目は合計に含まれていません。</p>
           <div class="q-consult q-consult--sm" id="sumConsult" hidden></div>
           <ul class="q-summary__errors" id="sumErrors" aria-live="polite"></ul>
-          <button type="submit" class="q-btn q-btn--primary q-btn--block" id="issueBtn">見積書を作成する</button>
-          <p class="q-summary__note">作成時にお名前・ご連絡先をご登録いただくと、見積書・注文書・請求書を表示して印刷・PDF保存できます。控えをメールでお送りします。</p>
+          <div class="q-summary__actions">
+            <button type="submit" class="q-btn q-btn--primary q-btn--block" id="issueBtn">見積書を作成する</button>
+            <button type="button" class="q-btn q-btn--outline q-btn--block q-btn--order" id="orderBtn" aria-describedby="orderNote">
+              <span>注文する</span>
+              <small>注文書・請求書を発行（前払い）</small>
+            </button>
+            <p class="q-summary__order-note" id="orderNote" hidden></p>
+          </div>
+          <p class="q-summary__note">お名前・ご連絡先のご登録後、すぐに表示して印刷・PDF保存できます。控えをメールでお送りします。</p>
           <div class="q-summary__support" id="summarySupport"></div>
         </div>
       </aside>
@@ -275,11 +282,16 @@
   <dialog class="q-dialog q-issue" id="issueDialog" aria-labelledby="issueTitle">
     <form id="issueForm" novalidate>
       <div class="q-dialog__head">
-        <h2 id="issueTitle">見積書・注文書・請求書の発行</h2>
+        <h2 id="issueTitle">見積書の発行</h2>
         <button type="button" class="q-dialog__close" data-close-issue aria-label="閉じる">×</button>
       </div>
       <div class="q-issue__body">
-        <p class="q-issue__lead">見積書・注文書・請求書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。請求書は、「別途お見積り」の項目がなく金額が確定しているときに発行されます。</p>
+        <p class="q-issue__lead" id="issueLead">見積書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。</p>
+        <ol class="q-issue__flow" id="issueOrderFlow" hidden>
+          <li><strong>注文書・請求書を発行</strong>（この画面。まだご注文は確定しません）</li>
+          <li><strong>注文書にご記入・ご捺印</strong>のうえ、FAX・メール・郵送でお送りください</li>
+          <li><strong>請求書の口座へお振込み</strong>（振込期限まで。前払い）</li>
+        </ol>
 
         <div class="q-grid">
           <div class="q-field">
@@ -319,7 +331,7 @@
           <textarea id="remarks" class="q-input q-input--textarea" data-customer="remarks" rows="2" maxlength="300" placeholder="例: 溶接ブース3か所に設置予定。既存ダクトはφ150です。"></textarea>
         </div>
 
-        <label class="q-attach">
+        <label class="q-attach" id="attachRefField">
           <input type="checkbox" id="attachRefInput" checked>
           <span class="q-attach__body">
             <span class="q-attach__title">稟議用の参考資料を見積書に添付する</span>
@@ -339,7 +351,7 @@
       </div>
       <div class="q-dialog__foot q-issue__foot">
         <button type="button" class="q-btn q-btn--ghost" data-close-issue>戻る</button>
-        <button type="submit" class="q-btn q-btn--primary" id="issueSubmitBtn">登録して発行する</button>
+        <button type="submit" class="q-btn q-btn--primary" id="issueSubmitBtn">登録して見積書を発行</button>
       </div>
     </form>
   </dialog>
@@ -354,8 +366,8 @@
       </div>
     </div>
     <p class="q-issued" id="issuedNotice" role="status"></p>
-    <p class="q-issued q-issued--info" id="invoiceNotice"></p>
-    <div class="q-docpick" role="group" aria-labelledby="docPickTitle">
+    <div class="q-next" id="nextSteps" hidden></div>
+    <div class="q-docpick" id="docPick" role="group" aria-labelledby="docPickTitle">
       <p class="q-docpick__title" id="docPickTitle">印刷する書類</p>
       <div class="q-docpick__options" id="docPickOptions"></div>
       <p class="q-docpick__hint">外した書類は印刷・PDFに含まれません（画面では薄く表示）。</p>
@@ -377,6 +389,6 @@
 
   <!-- Cloudflare Turnstile（ボット判定）。描画は登録ダイアログを開いたときに app.js から行う -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-  <script type="module" src="/scripts/quote/app.js?v=20261203a"></script>
+  <script type="module" src="/scripts/quote/app.js?v=20261203b"></script>
 </body>
 </html>

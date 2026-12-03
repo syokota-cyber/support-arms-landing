@@ -1,10 +1,14 @@
 /**
  * Cloudflare Pages Function: Web見積（/quote/）の見積書・注文書・請求書の発行
  *
- * 帳票（PDF）を表示する直前に呼ばれる。問い合わせフォーム（contact.js）と同じ方針で:
+ * 帳票（PDF）を表示する直前に呼ばれる。kind で発行するものが変わる:
+ *   'quote'（既定）… 見積書だけ（「見積書を作成する」）
+ *   'order'        … 見積書・注文書・請求書（「注文する」）。金額が確定していないと受け付けない
+ * 問い合わせフォーム（contact.js）と同じ方針で:
  *   1. Turnstile（ボット判定）と入力チェック
  *   2. 金額をサーバー側で計算し直す（ブラウザから届いた金額は使わない）・見積番号を発行。
- *      金額が確定していれば（別途お見積り・10台以上の相談がなければ）請求番号と振込期限も決める
+ *      注文なら請求番号と振込期限も決める。見積書だけ発行した内容をそのまま注文するときは
+ *      （keepQuoteNo）、稟議に使った見積書と番号が揃うよう、見積番号を変えない
  *   3. お客様へ自動返信（お礼＋見積の控え）を先に送り、成否を記録
  *   4. customer@ へ管理通知（明細＋自動返信の成否と写し）。これが失敗したら発行失敗として返す
  *   5. Googleスプレッドシート（GAS）・WordPress共有ポータルへ記録（失敗しても発行は止めない）
@@ -51,9 +55,13 @@ const stampJST = (now = Date.now()) => {
   return `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 };
 
-/** 前回の見積番号があれば版数を上げる（W261201-ABCD → W261201-ABCD-2 → -3 …） */
-export function nextQuoteNo(prev, today, randomValues) {
+/**
+ * 前回の見積番号があれば版数を上げる（W261201-ABCD → W261201-ABCD-2 → -3 …）。
+ * keep のとき（同じ内容の注文）は前回の番号をそのまま使う
+ */
+export function nextQuoteNo(prev, today, randomValues, keep = false) {
   const m = typeof prev === 'string' && prev.match(/^(W\d{6}-[A-Z2-9]{4})(?:-(\d{1,3}))?$/);
+  if (m && keep) return { quoteNo: prev, revised: false };
   if (m) return { quoteNo: `${m[1]}-${Number(m[2] || 1) + 1}`, revised: true };
   return { quoteNo: makeQuoteNo(today, randomValues), revised: false };
 }
@@ -125,8 +133,11 @@ Email: ${ISSUER.email}
 https://support-arm.com
 ─────────────────────────────`;
 
-/** お客様への自動返信（お礼＋控え） */
-export function customerMail(state, q, quoteNo, issued, P, invoice = makeInvoice(q, quoteNo, issued, P)) {
+/**
+ * お客様への自動返信（お礼＋控え）
+ * invoice があれば注文（注文書・請求書も発行）、null なら見積書だけ
+ */
+export function customerMail(state, q, quoteNo, issued, P, invoice = null) {
   const c = state.customer;
   const test = P.provisional
     ? '【テスト送信】このメールはテスト版のWeb見積から送信されています。記載の金額は仮価格です。\n\n'
@@ -135,7 +146,7 @@ export function customerMail(state, q, quoteNo, issued, P, invoice = makeInvoice
 ${c.name} 様
 
 この度はサポートアームのWeb見積をご利用いただき、誠にありがとうございます。
-以下の内容でお見積書・注文書${invoice ? '・請求書' : ''}を発行いたしましたので、控えとしてお送りいたします。
+以下の内容で${invoice ? 'お見積書・注文書・請求書' : 'お見積書'}を発行いたしましたので、控えとしてお送りいたします。
 
 ご入力内容を確認のうえ、弊社営業より直接ご連絡させていただく場合があります。
 あらかじめご了承ください。
@@ -144,12 +155,14 @@ ${c.name} 様
 ${quoteBlock(state, q, quoteNo, issued, P)}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-${paymentBlock(q, invoice, P)}
+${invoice ? `${paymentBlock(q, invoice, P)}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
-・お見積書・注文書${invoice ? '・請求書' : ''}（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
+` : ''}・本見積はWeb見積システムにより自動作成した概算です。仕様・設置条件により金額が変わる場合があります。
+・${invoice ? 'お見積書・注文書・請求書' : 'お見積書'}（PDF）は、発行画面の「印刷・PDFで保存」から保存してください。
+${invoice ? '' : `・ご注文の際は、Web見積の「注文する」から注文書・請求書を発行できます（金額が確定している場合）。
+`}
 
 ※ このメールは自動送信されています。
   本メールへの返信はできませんのでご了承ください。
@@ -157,16 +170,19 @@ ${paymentBlock(q, invoice, P)}
 
 ${SIGNATURE}`;
   return {
-    subject: `${P.provisional ? '【テスト】' : ''}【サポートアーム】お見積書の控え（見積番号 ${quoteNo}）`,
+    subject: invoice
+      ? `${P.provisional ? '【テスト】' : ''}【サポートアーム】注文書・請求書の控え（見積番号 ${quoteNo}）`
+      : `${P.provisional ? '【テスト】' : ''}【サポートアーム】お見積書の控え（見積番号 ${quoteNo}）`,
     text: body,
   };
 }
 
 /** customer@ への管理通知（明細＋自動返信の成否と写し） */
-export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice = makeInvoice(q, quoteNo, issued, P) }) {
+export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, autoReplySent, autoReplyAt, invoice = null }) {
   const c = state.customer;
   const flags = [
     P.provisional ? '【テスト】' : '',
+    invoice ? '【注文書発行】' : '',
     q.needsConsult ? `【${CONSULT_UNITS}台以上・要連絡】` : '',
     q.hasPending ? '【別途見積あり】' : '',
     revised ? '【再発行】' : '',
@@ -175,6 +191,7 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
     q.needsConsult ? `⚠️ 合計${q.units}台（${CONSULT_UNITS}台以上）。画面上で「直接お電話やフォームからご相談ください」と案内済みです。` : '',
     q.hasPending ? '⚠️ 「別途お見積り」の項目があります（合計金額に含まれていません）。' : '',
     revised ? 'ℹ️ 同じお客様が内容を変更して再発行した見積です（番号の末尾が版数）。' : '',
+    invoice ? '📝 注文書・請求書を発行しました。押印済みの注文書の到着と、振込期限までの入金を確認してください。' : '',
   ].filter(Boolean);
   const replyStatus = autoReplySent
     ? `✅ 自動返信メール：送信済み（宛先: ${c.email} / ${autoReplyAt}）`
@@ -190,9 +207,9 @@ export function adminMail(state, q, quoteNo, issued, P, { revised, autoReply, au
 ■ 業種・職種: ${c.jobRole}
 ■ 見積書の用途: ${c.purpose}
 ■ 稟議用の参考資料: ${state.attachRef ? '添付あり' : '添付なし'}
-■ 請求書: ${invoice
-    ? `発行済み（請求番号 ${invoice.no}／振込期限 ${formatDate(invoice.due)}）`
-    : `未発行（${invoiceSkipReason(q)}）。金額が確定したら、担当者から請求書をお送りください。`}
+■ 発行した帳票: ${invoice
+    ? `見積書・注文書・請求書（請求番号 ${invoice.no}／振込期限 ${formatDate(invoice.due)}）`
+    : '見積書'}
 ${alerts.length ? `\n${alerts.join('\n')}\n` : ''}
 ━━━━━━━━ お見積内容 ━━━━━━━━
 ${quoteBlock(state, q, quoteNo, issued, P)}
@@ -207,7 +224,7 @@ ${autoReply.text}
 
 このメールは https://support-arm.com/quote/ のWeb見積から自動送信されました。`;
   return {
-    subject: `${flags}【サポートアーム】Web見積発行 ${quoteNo} - ${c.company}様（計${q.units}台・${yen(q.total)}）`,
+    subject: `${flags}【サポートアーム】${invoice ? 'Web注文書発行' : 'Web見積発行'} ${quoteNo} - ${c.company}様（計${q.units}台・${yen(q.total)}）`,
     text,
   };
 }
@@ -258,10 +275,18 @@ export async function onRequestPost(context) {
   const errors = validateForQuote(state);
   if (errors.length) return json({ success: false, error: errors[0].message, errors }, 400);
 
+  const kind = body.kind === 'order' ? 'order' : 'quote';
   const { table: P } = await loadPrices(env);
   const q = calculateQuote(state, P);
-  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)));
-  const invoice = makeInvoice(q, quoteNo, issued, P);
+  // 注文は金額が確定しているときだけ（画面でも止めているが、ここでも確かめる）
+  if (kind === 'order' && !canInvoice(q)) {
+    return json({
+      success: false,
+      error: `${invoiceSkipReason(q)}、Webからはご注文いただけません。見積書を作成のうえ、お電話（${ISSUER.tel}）またはお問い合わせフォームからご相談ください。`,
+    }, 400);
+  }
+  const { quoteNo, revised } = nextQuoteNo(body.prevQuoteNo, issued, crypto.getRandomValues(new Uint8Array(4)), kind === 'order' && body.keepQuoteNo === true);
+  const invoice = kind === 'order' ? makeInvoice(q, quoteNo, issued, P) : null;
 
   if (!dryRun && !env.RESEND_API_KEY) {
     console.error('RESEND_API_KEY is not set');
@@ -319,6 +344,7 @@ export async function onRequestPost(context) {
     site: 'support-arm',
     quote_no: quoteNo,
     revised: revised ? '再発行' : '',
+    kind: kind === 'order' ? '注文書・請求書' : '見積書',
     company: c.company,
     dept: c.dept,
     name: c.name,
@@ -350,7 +376,7 @@ export async function onRequestPost(context) {
     email: c.email,
     phone: c.tel,
     inquiry_type: 'Web見積',
-    message: `見積番号 ${quoteNo}／用途: ${c.purpose}／${itemsText}／合計（税込）${yen(q.total)}${c.remarks ? `／ご要望: ${c.remarks}` : ''}`.slice(0, 2000),
+    message: `${kind === 'order' ? '【注文書・請求書を発行】' : ''}見積番号 ${quoteNo}／用途: ${c.purpose}／${itemsText}／合計（税込）${yen(q.total)}${c.remarks ? `／ご要望: ${c.remarks}` : ''}`.slice(0, 2000),
     contact_job_role: c.jobRole,
     source_url: 'https://support-arm.com/quote/',
     auto_reply_sent: autoReplySent ? 1 : 0,
@@ -365,7 +391,7 @@ export async function onRequestPost(context) {
   }
   const dlPayload = {
     site: 'support-arm',
-    document: 'Web見積書（PDF）',
+    document: kind === 'order' ? 'Web注文書・請求書（PDF）' : 'Web見積書（PDF）',
     job_role: c.jobRole,
     answers: {
       見積書の用途: c.purpose,
@@ -375,6 +401,7 @@ export async function onRequestPost(context) {
       納入エリア: zone.label,
       別途見積: q.hasPending ? 'あり' : 'なし',
       発行: revised ? '再発行' : '新規',
+      種別: kind === 'order' ? '注文' : '見積',
     },
     free_text: '',
     page: 'https://support-arm.com/quote/',
@@ -422,6 +449,7 @@ export async function onRequestPost(context) {
     success: true,
     quoteNo,
     revised,
+    kind,
     issued,
     quote: q,
     // 見積書の描画に使う価格表の設定（金額そのものは q に入っている）

@@ -2,7 +2,8 @@
  * Web見積 画面制御
  * 構成・カートはブラウザ内で完結。帳票の表示（PDF保存）の直前に最低限の登録をしてもらい、
  * /api/quote（functions/api/quote.js）で再計算・見積番号の発行・控えメール・customer@ への通知を行う。
- * 帳票は見積書（＋稟議用の参考資料）・注文書・請求書の3点。請求書は金額が確定しているときだけ出す。
+ * 「見積書を作成する」は見積書（＋任意で稟議用の参考資料）だけ、
+ * 「注文する」は見積書・注文書・請求書の3点セットを発行する。注文は金額が確定しているとき（別途お見積り・10台以上の相談がない）だけ。
  */
 
 import {
@@ -12,7 +13,7 @@ import {
 import {
   totalUnits, modelCode, sameConfig, normalizeQty, zoneOf,
   deliveryPeriods, timingLabel, validateCart, validateCustomer, quoteConditions, quoteNotes,
-  formatDate, yen, invoiceSkipReason, ORDER_RETURN,
+  formatDate, yen, invoiceSkipReason, canInvoice, ORDER_RETURN,
 } from './pricing.js';
 import { TURNSTILE_SITE_KEY } from './config.js';
 import {
@@ -491,6 +492,23 @@ function renderSummary() {
   animateYen($('sumTotal'), q.total);
   animateYen($('mobileTotal'), q.total);
   $('sumPending').hidden = !q.hasPending;
+  renderOrderButton();
+}
+
+/** 「注文する」を押せない理由（金額が確定していない）。計算結果がまだなら空（サーバーでも確かめる） */
+function orderBlockReason() {
+  if (!pricedFresh() || state.items.length === 0) return '';
+  const q = priced.data.quote;
+  return canInvoice(q)
+    ? ''
+    : `${invoiceSkipReason(q)}、Webからはご注文いただけません。見積書を作成のうえ、お電話（${ISSUER.tel}）またはお問い合わせフォームからご相談ください。`;
+}
+
+function renderOrderButton() {
+  const reason = orderBlockReason();
+  $('orderBtn').setAttribute('aria-disabled', reason ? 'true' : 'false');
+  $('orderNote').hidden = !reason;
+  $('orderNote').textContent = reason;
 }
 
 /** ステップナビの完了マーク */
@@ -629,10 +647,21 @@ function bindEvents() {
     document.querySelector(`.q-cart__item[data-id="${CSS.escape(id)}"]`)?.classList.add('is-added');
   });
 
-  // 「見積書を作成する」→ カートを確認してから登録ダイアログを開く
+  // 「見積書を作成する」「注文する」→ カートを確認してから登録ダイアログを開く
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    openIssue();
+    openIssue('quote');
+  });
+  $('orderBtn').addEventListener('click', () => {
+    if ($('orderBtn').getAttribute('aria-disabled') === 'true') {
+      // 押せない理由を目立たせる
+      $('orderNote').classList.remove('is-flash');
+      void $('orderNote').offsetWidth;
+      $('orderNote').classList.add('is-flash');
+      track('quote_order_blocked');
+      return;
+    }
+    openIssue('order');
   });
   bindIssueDialog();
 
@@ -728,15 +757,39 @@ function renderTurnstile() {
   });
 }
 
-function openIssue() {
+/** 発行の種類：'quote'＝見積書だけ / 'order'＝見積書・注文書・請求書 */
+let issueKind = 'quote';
+
+const ISSUE_TEXT = {
+  quote: {
+    title: '見積書の発行',
+    lead: '見積書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。',
+    submit: '登録して見積書を発行',
+  },
+  order: {
+    title: 'ご注文（注文書・請求書の発行）',
+    lead: '見積書・注文書・請求書（PDF）をまとめて発行します。以下のご登録が必要です。ご登録のメールアドレスに控えをお送りします。',
+    submit: '登録して注文書・請求書を発行',
+  },
+};
+
+function openIssue(kind) {
   validationShown = true;
   const errors = validateCart(state);
   showErrors(errors);
   if (errors.length) return;
+  issueKind = kind;
+  const t = ISSUE_TEXT[kind];
+  $('issueTitle').textContent = t.title;
+  $('issueLead').textContent = t.lead;
+  $('issueSubmitBtn').textContent = t.submit;
+  $('issueOrderFlow').hidden = kind !== 'order';
+  // 稟議用の参考資料は見積書だけのとき（注文の段階では稟議は済んでいる）
+  $('attachRefField').hidden = kind === 'order';
   showIssueErrors([]);
   $('issueDialog').showModal();
   renderTurnstile();
-  track('quote_issue_open');
+  track('quote_issue_open', { kind });
 }
 
 function showIssueErrors(errors, { scroll = true } = {}) {
@@ -788,8 +841,12 @@ const issuePayload = () => ({
   install: state.install,
   timing: state.timing,
   customer: Object.fromEntries(Object.entries(state.customer).map(([k, v]) => [k, v.trim()])),
-  attachRef: state.attachRef,
+  attachRef: issueKind === 'quote' && state.attachRef,
+  kind: issueKind,
 });
+
+/** 同じ内容かどうかの比較に使う値（発行の種類・参考資料の有無は含めない） */
+const contentHash = ({ kind, attachRef, ...content }) => JSON.stringify(content);
 
 const loadIssued = () => {
   try { return JSON.parse(localStorage.getItem(ISSUED_KEY) || 'null'); } catch { return null; }
@@ -805,13 +862,17 @@ async function submitIssue() {
     return;
   }
 
-  // 同じ内容をもう一度発行するときは、前回の見積をそのまま表示する（通知を重複させない）
-  const hash = JSON.stringify(payload);
+  // 同じ内容をもう一度発行するときは、前回の結果をそのまま表示する（通知を重複させない）。
+  // 注文済みの内容で「見積書を作成する」を押したときも、前回の結果から見積書だけを表示する。
+  // 見積書だけ発行した内容で「注文する」を押したときは、同じ見積番号のまま注文書・請求書を発行する
+  // （稟議に使った見積書と注文書の番号を揃えるため）
+  const hash = contentHash(payload);
   const last = loadIssued();
-  if (last && last.hash === hash) {
+  const sameContent = !!last && last.hash === hash && last.email === payload.customer.email.toLowerCase();
+  if (sameContent && (issueKind === 'quote' || last.kind === 'order')) {
     $('issueDialog').close();
-    showDocument(last.result);
-    track('quote_issue_reuse');
+    showDocument(last.result, issueKind, { reused: true });
+    track('quote_issue_reuse', { kind: issueKind });
     return;
   }
 
@@ -834,8 +895,9 @@ async function submitIssue() {
         ...payload,
         turnstileToken: token,
         website: $('website').value,
-        // 同じ方の再発行なら、前回の番号に版数を付けてもらう
+        // 同じ方の再発行なら、前回の番号に版数を付けてもらう（同じ内容の注文なら番号をそのまま使う）
         prevQuoteNo: last && last.email === payload.customer.email.toLowerCase() ? last.result.quoteNo : undefined,
+        keepQuoteNo: sameContent || undefined,
       }),
     });
     const result = await res.json().catch(() => ({}));
@@ -846,20 +908,20 @@ async function submitIssue() {
       track('quote_issue_failed', { status: res.status });
       return;
     }
-    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, email: payload.customer.email.toLowerCase(), result }));
-    track('quote_issue', {
+    localStorage.setItem(ISSUED_KEY, JSON.stringify({ hash, email: payload.customer.email.toLowerCase(), kind: issueKind, result }));
+    track(issueKind === 'order' ? 'quote_order_issue' : 'quote_issue', {
       value: result.quote.total, currency: 'JPY', units: result.quote.units,
-      has_pending: result.quote.hasPending, attach_ref: state.attachRef, revised: result.revised,
+      has_pending: result.quote.hasPending, attach_ref: payload.attachRef, revised: result.revised,
     });
     $('issueDialog').close();
-    showDocument(result);
+    showDocument(result, issueKind);
   } catch {
     showIssueErrors([{ field: '', message: '通信に失敗しました。お手数ですが、もう一度お試しいただくか、お電話（03-3756-1511）にてお問い合わせください。' }]);
     track('quote_issue_failed', { status: 0 });
   } finally {
     issuing = false;
     btn.disabled = false;
-    btn.textContent = '登録して発行する';
+    btn.textContent = ISSUE_TEXT[issueKind].submit;
     // Turnstile のトークンは1回きりなので、次の送信に備えて取り直す
     if (window.turnstile && turnstileWidget !== null) window.turnstile.reset(turnstileWidget);
   }
@@ -873,29 +935,47 @@ const DOCS = [
   { key: 'invoice', id: 'invoiceDoc', label: '請求書' },
 ];
 
-/** サーバーが計算・発行した内容で、見積書・参考資料・注文書・請求書を描画する */
-function showDocument(result) {
+/**
+ * サーバーが計算・発行した内容で帳票を描画する
+ * kind 'quote'：見積書（＋参考資料） / 'order'：見積書・注文書・請求書
+ */
+function showDocument(result, kind = 'quote', { reused = false } = {}) {
   const terms = result.terms || { provisional: true, paymentTerms: '別途協議', invoiceRegNo: '' };
-  const invoice = terms.bank ? result.invoice ?? null : null;
+  const isOrder = kind === 'order' && !!result.invoice && !!terms.bank;
+  const invoice = isOrder ? result.invoice : null;
+  const withRef = !isOrder && state.attachRef;
   const q = result.quote;
   $('quoteDoc').innerHTML = renderDocument(q, result.quoteNo, result.issued, terms);
-  $('refDoc').innerHTML = state.attachRef ? renderReference(result.quoteNo, terms) : '';
-  $('orderDoc').innerHTML = renderOrder(q, result.quoteNo, result.issued, terms, invoice);
-  $('invoiceDoc').innerHTML = invoice ? renderInvoice(q, result.quoteNo, result.issued, terms, invoice) : '';
+  $('refDoc').innerHTML = withRef ? renderReference(result.quoteNo, terms) : '';
+  $('orderDoc').innerHTML = isOrder ? renderOrder(q, result.quoteNo, result.issued, terms, invoice) : '';
+  $('invoiceDoc').innerHTML = isOrder ? renderInvoice(q, result.quoteNo, result.issued, terms, invoice) : '';
 
-  const available = { quote: true, ref: state.attachRef, order: true, invoice: !!invoice };
+  const available = { quote: true, ref: withRef, order: isOrder, invoice: isOrder };
   for (const d of DOCS) {
     $(d.id).hidden = !available[d.key];
     $(d.id).classList.remove('is-skip');
   }
   $('docPickOptions').innerHTML = DOCS.filter((d) => available[d.key]).map((d) => `
     <label class="q-docpick__item"><input type="checkbox" data-doc="${d.id}" checked><span>${esc(d.label)}</span></label>`).join('');
+  // 帳票が1つだけなら選ぶ必要がないので出さない
+  $('docPick').hidden = Object.values(available).filter(Boolean).length < 2;
   updatePrintPages();
 
-  const docs = `見積書・注文書${invoice ? '・請求書' : ''}`;
-  $('issuedNotice').textContent =
-    `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
-  $('invoiceNotice').textContent = invoice ? '' : `${invoiceSkipReason(q)}、請求書は金額が確定してから担当者よりお送りします。`;
+  const docs = isOrder ? '見積書・注文書・請求書' : '見積書';
+  // 同じ内容の再表示ではメールを送り直さないので、そのとおりに伝える
+  $('issuedNotice').textContent = reused
+    ? `前回発行した見積番号 ${result.quoteNo} の${docs}を表示しています（控えは発行時に ${state.customer.email} 宛てにお送りしています）。`
+    : `見積番号 ${result.quoteNo} で${docs}を発行し、${state.customer.email} 宛てに控えをお送りしました。`;
+  // 注文のときは、このあと何をすればよいかを示す
+  $('nextSteps').hidden = !isOrder;
+  if (isOrder) {
+    $('nextSteps').innerHTML = `
+      <p class="q-next__title">ご注文の手順（まだご注文は確定していません）</p>
+      <ol>
+        <li><strong>注文書</strong>を印刷し、ご記入・ご捺印のうえ、FAX（${esc(ISSUER.fax)}）・メール（${esc(ISSUER.email)}）・郵送のいずれかでお送りください。</li>
+        <li><strong>請求書</strong>記載の口座へ、振込期限（${formatDate(invoice.due)}）までにお振込みください。</li>
+      </ol>`;
+  }
   showView('document');
 }
 
