@@ -210,7 +210,7 @@ export function adminMail(state, q, quoteNo, issued, P, {
   const replyStatus = autoReplySent
     ? `✅ 自動返信メール：送信済み（宛先: ${c.email} / ${autoReplyAt}）`
     : `⚠️ 自動返信メール：送信に失敗しました（宛先: ${c.email}）。お手数ですが手動でご連絡ください。`;
-  const text = `サポートアームのWeb見積から見積書が発行されました。
+  const text = `サポートアームのWeb見積から${invoice ? '見積書・注文書・請求書' : '見積書'}が発行されました。
 
 ━━━━━━━━ お客様情報 ━━━━━━━━
 ■ 会社名: ${c.company}
