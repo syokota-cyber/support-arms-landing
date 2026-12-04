@@ -67,7 +67,7 @@ Web見積・Web注文を本番に出すまで、そして出した後の作業�
 | T2-2 | 社印の画像を差し替える（`scripts/quote/master.js` の `seal`） | D3 で使うと決まったら | ⬜ |
 | T2-3 | 検索よけ（noindex）を外す（`quote/index.html`、管理画面は外さない） | 公開の直前（プレビューが検索に載らないよう、最後に行う） | ⬜ |
 | T2-4 | Turnstile のサイトキーを差し替える（`scripts/quote/config.js`） | T3-1 でサイトキーが届いたら | ⬜ |
-| T2-5 | デッキ18ページの帯の修正を `tools/quote-deck/` にコミットする。GAS の控え（iwashiro-landing-page の `gas-sheet-sync.gs`）を `gas/Code.gs` にそろえる | なし | ✅ デッキは `f0a9611` に入っていた。GAS の控えは iwashiro-landing-page のブランチ `chore/gas-web-quote-sync`（`ef72663`、未プッシュ） |
+| T2-5 | デッキ18ページの帯の修正を `tools/quote-deck/` にコミットする。GAS の控え（iwashiro-landing-page の `gas-sheet-sync.gs`）を `gas/Code.gs` にそろえる | なし | ✅ デッキは `f0a9611` に入っていた。GAS の控えは iwashiro-landing-page のブランチ `chore/gas-web-quote-sync`（`ef72663`、プルリクエスト [#3](https://github.com/syokota-cyber/iwashiro-landing-page/pull/3)） |
 | T2-6 | プレビューで確かめる（`node --test tests/`、見積書・注文書の発行、再表示リンク、管理画面） | T2-1〜T2-4 の後 | ⬜ |
 
 ---
@@ -82,7 +82,7 @@ Web見積・Web注文を本番に出すまで、そして出した後の作業�
 | T3-2 | 本番用の KV を2つ作って、つなぐ | 1-2 | ⬜ |
 | T3-3 | 本番用の合言葉（ADMIN_TOKEN）を登録する | 1-3 | ⬜ |
 | T3-4 | 正式な価格と口座をプレビューで登録し、本番の KV に写す | 1-4 | ⬜ |
-| T3-5 | GAS を新しい版にして、`setupDailyReminder` を1回実行する | 1-5 | ⬜ |
+| T3-5 | GAS を新しい版にして、`setupDailyReminder` を1回実行する。その前に iwashiro-landing-page の [#3](https://github.com/syokota-cyber/iwashiro-landing-page/pull/3) をマージしておく | 1-5 | ⬜ |
 
 ---
 
@@ -126,6 +126,7 @@ GAS を変えるたびに、手順書 1-5 の「新バージョンでデプロ�
 | 2026-12-04 | 見積後の反応確認メール、注文の受け方、注文後のお客様への連絡を考える | ▶ 提案済み。D9〜D13 の答え待ち | — |
 | 2026-12-04 | ここまでの作業と要望を、進行管理のインデックスにする | ✅ | `67d728a` |
 | 2026-12-04 | T2-5 を進める | ✅ GAS の控えをそろえた。iwashiro-landing-page 側はブランチ `chore/gas-web-quote-sync` に置き、main へ入れるのは T3-5 の前まで | `ef72663`（iwashiro） |
+| 2026-12-04 | iwashiro 側をプッシュしてプルリクエストを作る | ✅ マージはご自身。マージしても本番サイトのデプロイは走らない | [#3](https://github.com/syokota-cyber/iwashiro-landing-page/pull/3) |
 
 ---
 
