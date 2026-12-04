@@ -26,7 +26,8 @@
  *   4) WordPress側 IWASHIRO_GAS_WEBHOOK_URL に、その（変わらない）URLを設定
  *      Cloudflare側 GAS_WEBHOOK_URL は同じURLのままなので変更不要
  *
- * ※このファイルは iwashiro-landing-page の wordpress-setup/iwashiro-contact/gas-sheet-sync.gs と同一内容（統合版）。
+ * ※同じ内容のファイルが2か所にある（統合版）: support_arms の gas/Code.gs と、
+ *   iwashiro-landing-page の wordpress-setup/iwashiro-contact/gas-sheet-sync.gs。
  *   片方を変えたら、もう片方も同じ内容に置き換える。
  */
 
