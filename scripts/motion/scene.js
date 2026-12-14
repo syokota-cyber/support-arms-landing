@@ -1,0 +1,182 @@
+import * as T from '../../assets/motion/three.js';
+
+const V=(...args)=>new T.Vector3(...args);
+const rad=n=>n*Math.PI/180;
+export async function createScene(stage,pin,onOrbit){
+  const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
+  const canvas=renderer.domElement;
+  canvas.tabIndex=0;
+  canvas.setAttribute('aria-label','可動モデル。矢印キーで視点を回転、プラス・マイナスで拡大縮小');
+  const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,.01,50);
+  const env=new T.RoomEnvironment(), pmrem=new T.PMREMGenerator(renderer);
+  scene.environment=pmrem.fromScene(env,.04).texture;
+  env.dispose();pmrem.dispose();
+  scene.environmentIntensity=.67;
+  const key=new T.DirectionalLight(0xffffff,1.7);
+  key.position.set(2,5,4);
+  scene.add(key,new T.HemisphereLight(0xeef6ff,0xbac4d3,1.1));
+  const model=(await new T.GLTFLoader().loadAsync(new URL('../../assets/motion/arm.glb',import.meta.url).href)).scene;
+  scene.add(model);
+  const get=name=>model.getObjectByName(name);
+  const wall=get('Wall'),ceiling=get('Ceiling'),shoulder=get('Shoulder'),elbow=get('Elbow'),
+        outer=get('Outer'),inner=get('Inner'),tip=get('Tip'),mouth=get('Mouth');
+  const pivot=new T.Group();
+  model.add(pivot);pivot.add(shoulder,elbow);
+  const pipe=new T.Group();pivot.add(pipe);
+  const rubber=new T.MeshStandardMaterial({color:0x28323d,metalness:.12,roughness:.54,side:T.DoubleSide});
+  const bandMaterial=new T.MeshStandardMaterial({color:0xb7c4cf,roughness:.29,metalness:.82,side:T.DoubleSide});
+  const bands=[0,1,2].map(()=>{
+    const b=new T.Mesh(new T.CylinderGeometry(.086,.086,.029,40,1,true),bandMaterial);
+    pipe.add(b);return b;
+  });
+  const tube=new T.Mesh(undefined,rubber);pipe.add(tube);
+  const guides=bands.map(()=>{
+    const mesh=new T.Mesh(new T.CylinderGeometry(.006,.006,1,12),bandMaterial);
+    pipe.add(mesh);return mesh;
+  });
+  const marker=new T.Mesh(new T.SphereGeometry(.019,24,12),new T.MeshBasicMaterial({color:0x0082de,depthTest:false}));
+  marker.renderOrder=100;scene.add(marker);
+  // Build the hose through the clamp guides. Corrugations use a single mesh.
+  function bend(wallMode){
+    const local=(node,x,y,z)=>pivot.worldToLocal(node.localToWorld(V(x,y,z)));
+    const points=wallMode?[V(-.023,-.189,-.11),V(.18,-.245,-.11),V(.465,-.405,-.11)]:
+      [V(-.31,.38,-.112),V(-.13,.38,-.112),V(.006,.23,-.112)];
+    points.push(local(outer,.13,-.112,-.112),local(outer,.43,-.112,-.112),
+      local(mouth,-.205,0,0),local(mouth,-.052,0,0));
+    const curve=new T.CatmullRomCurve3(points);
+    const ribs=Math.round(curve.getLength()/.019), steps=ribs*4, sides=24;
+    const geo=new T.TubeGeometry(curve,steps,.08,sides,false);
+    const pos=geo.attributes.position, normal=geo.attributes.normal;
+    for(let i=0;i<=steps;i++){
+      const d=[.0025,0,-.003,0][i%4];
+      for(let k=0;k<=sides;k++){
+        const j=i*(sides+1)+k;
+        pos.setXYZ(j,pos.getX(j)+normal.getX(j)*d,pos.getY(j)+normal.getY(j)*d,pos.getZ(j)+normal.getZ(j)*d);
+      }
+    }
+    geo.computeVertexNormals();
+    tube.geometry.dispose();tube.geometry=geo;
+    bands.forEach((band,i)=>{
+      const t=[.12,.47,.73][i];
+      band.position.copy(curve.getPointAt(t));
+      band.quaternion.setFromUnitVectors(V(0,1,0),curve.getTangentAt(t));
+      const guide=guides[i], pos=band.position;
+      const rail=(i===0 ? (wallMode?V(.688,-.398,0):V(0,.61,0)) : local(outer,.66,0,0));
+      const start=i===0?V():elbow.position.clone();
+      const axis=rail.clone().sub(start);
+      const target=start.clone().addScaledVector(axis,Math.max(0,Math.min(1,pos.clone().sub(start).dot(axis)/axis.lengthSq())));
+      const span=target.sub(pos);
+      guide.scale.y=Math.max(0,span.length()-.074);
+      guide.position.copy(pos).addScaledVector(span.normalize(),.074+guide.scale.y/2);
+      guide.quaternion.setFromUnitVectors(V(0,1,0),span);
+    });
+  }
+  stage.insertBefore(canvas,pin);
+  let az=rad(23),alt=rad(13),scale=1,shift=V(),selected,wallMode=true;
+  let frame=0,pose=null,dirty=false;
+  function request(){if(!frame)frame=requestAnimationFrame(render)}
+  function move(next){pose=next;dirty=true;request()}
+  function apply(){
+    const {mount,yaw,height,extension,tilt,side,hose,active}=pose;
+    wallMode=mount==='wall';
+    wall.visible=shoulder.visible=wallMode;ceiling.visible=!wallMode;
+    elbow.position.set(wallMode?.688:0,wallMode?-.398:0,0);
+    pivot.rotation.y=rad(yaw);
+    outer.rotation.z=rad(-90+.9*height);
+    inner.position.x=.716+extension*.001;
+    tip.quaternion.setFromAxisAngle(V(0,side,tilt).normalize(),rad(Math.hypot(side,tilt)));
+    model.updateMatrixWorld(true);
+    pipe.visible=hose;
+    if(hose)bend(wallMode);
+    selected={yaw:wallMode?shoulder:elbow,height:elbow,extension:outer,tilt:tip,side:tip}[active];
+    marker.position.copy(selected.localToWorld(active==='extension'?V(.677,0,0):V()));
+    pin.textContent={yaw:'旋回軸',height:'関節',extension:'伸縮部',tilt:'吸引口',side:'吸引口'}[active];
+    dirty=false;
+  }
+  function render(){
+    frame=0;
+    const width=stage.clientWidth,height=stage.clientHeight;
+    if(!pose||!width||!height)return;
+    if(dirty)apply();
+    const aspect=width/height;
+    const lift=Math.max(0,(pose.height-58)/42);
+    const center=wallMode?V(.75,-.68+.32*lift,0):V(.33,-.21+.36*lift,0);
+    const dir=V(Math.sin(az)*Math.cos(alt),Math.sin(alt),Math.cos(az)*Math.cos(alt));
+    camera.position.copy(center).addScaledVector(dir,6);camera.lookAt(center);camera.updateMatrixWorld();
+    // Keep the normal working pose at a fixed scale. Reframe if a swivel would go off-screen.
+    const bounds=new T.Box3();
+    for(const node of [wallMode?wall:ceiling,elbow,shoulder,tip,mouth,outer]){
+      if(node.visible)bounds.expandByPoint(node.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
+    }
+    if(pipe.visible){
+      for(const b of bands)bounds.expandByPoint(b.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
+      bounds.expandByPoint(pivot.localToWorld(wallMode?V(-.023,-.189,-.11):V(-.31,.38,-.112)).applyMatrix4(camera.matrixWorldInverse));
+    }
+    const size=bounds.getSize(V()),mid=bounds.getCenter(V());
+    const span=Math.max(wallMode?1.83:2.02,size.y+.46,(size.x+.49)/aspect);
+    const offset=(axis,space)=>Math.max(bounds.max[axis]+.21-space,Math.min(bounds.min[axis]-.21+space,mid[axis]*(axis==='x'?.44:.28)));
+    const half=span/(2*scale);
+    const x=offset('x',span*aspect/2)+shift.x+mid.x*Math.max(0,1-1/scale);
+    const y=offset('y',span/2)+shift.y+mid.y*Math.max(0,1-1/scale);
+    Object.assign(camera,{left:x-half*aspect,right:x+half*aspect,bottom:y-half,top:y+half});
+    camera.updateProjectionMatrix();
+    const pt=marker.position.clone().project(camera);
+    const px=(pt.x+1)*width/2,py=(1-pt.y)*height/2;
+    pin.hidden=px<0||px>width||py<0||py>height;
+    // Keep the label off the projected arm, including steep and overhead views.
+    const path=[wallMode?shoulder:ceiling,elbow,inner,tip,mouth].map(o=>{
+      const v=o.getWorldPosition(V()).project(camera);
+      return [(v.x+1)*width/2,(1-v.y)*height/2];
+    });
+    const score=([x,y])=>{
+      if(x<37||x>width-37||y<17||y>height-17)return -1;
+      let best=10;
+      for(let i=1;i<path.length;i++) for(let n=0;n<=16;n++){
+        const dx=path[i][0]-path[i-1][0],dy=path[i][1]-path[i-1][1];
+        best=Math.min(best,Math.hypot((path[i-1][0]+dx*n/16-x)/43,(path[i-1][1]+dy*n/16-y)/27));
+      }
+      return Math.min(best,1.85);
+    };
+    const positions=[[48,-42],[-48,-42],[48,42],[-48,42],[0,-58],[0,58],[72,0],[-72,0]].map(([x,y])=>[px+x,py+y]);
+    const [lx,ly]=positions.sort((a,b)=>score(b)-score(a))[0];
+    pin.style.left=lx+'px';pin.style.top=ly+'px';
+    pin.style.setProperty('--leader-length',Math.max(0,Math.hypot(px-lx,py-ly)-5)+'px');
+    pin.style.setProperty('--leader-angle',Math.atan2(py-ly,px-lx)+'rad');
+    renderer.render(scene,camera);
+  }
+  new ResizeObserver(()=>{
+    if(!stage.clientWidth)return;
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    renderer.setSize(stage.clientWidth,stage.clientHeight,false);
+    request();
+  }).observe(stage);
+  function view(v){
+    az=v==='iso'?rad(23):0;alt=v==='iso'?rad(13):v==='top'?rad(89.99):0;
+    scale=1;shift.set(0,0,0);request();
+  }
+  function orbit(dx,dy){
+    az-=dx;alt=Math.max(-1.55,Math.min(1.55,alt+dy));onOrbit();request();
+  }
+  function zoom(n){scale=Math.max(.6,Math.min(3.5,scale*1.18**n));request()}
+  canvas.onwheel=e=>{if(e.ctrlKey||document.activeElement===canvas){e.preventDefault();zoom(-Math.sign(e.deltaY))}};
+  canvas.onkeydown=e=>{
+    const action={ArrowLeft:()=>orbit(-.2,0),ArrowRight:()=>orbit(.2,0),ArrowUp:()=>orbit(0,.15),ArrowDown:()=>orbit(0,-.15),
+      '+':()=>zoom(1),'=':()=>zoom(1),'-':()=>zoom(-1)}[e.key];
+    if(action){e.preventDefault();action()}
+  };
+  const fingers=new Map();
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])};
+  canvas.onpointermove=e=>{
+    const old=fingers.get(e.pointerId);if(!old)return;
+    const dx=e.clientX-old[0],dy=e.clientY-old[1];
+    fingers.set(e.pointerId,[e.clientX,e.clientY]);
+    if(fingers.size===2){
+      const other=[...fingers.entries()].find(([id])=>id!==e.pointerId)[1];
+      const dist=(x,y)=>Math.max(1,Math.hypot(x-other[0],y-other[1]));
+      zoom(Math.log(dist(e.clientX,e.clientY)/dist(...old))/Math.log(1.18));
+    }else if(e.shiftKey){shift.x-=dx*.004/scale;shift.y+=dy*.004/scale;request()}
+    else orbit(dx*5/stage.clientWidth,dy*3/stage.clientHeight);
+  };
+  canvas.onpointercancel=canvas.onlostpointercapture=canvas.onpointerup=e=>fingers.delete(e.pointerId);
+  return {move,view,zoom};
+}

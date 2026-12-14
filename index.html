@@ -224,7 +224,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Noto+Serif+JP:wght@400;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
   <!-- 3D Model Viewer -->
-  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+  <link rel="stylesheet" href="./styles/arm-motion.css">
+  <script type="module" src="./scripts/motion/viewer.js"></script>
 </head>
 <body>
 
@@ -1139,12 +1140,61 @@
   <!-- 360° Viewer Section -->
   <section class="viewer360-section" id="viewer360-header">
     <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">360°で見る</h2>
-        <p class="section-subtitle">ドラッグして回転、ボタンで表示を切り替えできます</p>
+      <div class="motion-title">
+        <div>
+          <h2 class="section-title">360°で見て、動かしてみる</h2>
+          <p class="section-subtitle">画面をドラッグして視点を変更。スライダーでアームを動かせます。</p>
+        </div>
+        <div class="arm-switch" aria-label="表示モード" role="group">
+          <button type="button" data-panel="arm-demo" aria-pressed="true">動かして試す</button>
+          <button type="button" data-panel="arm-look" aria-pressed="false">外観・ARを見る</button>
+        </div>
       </div>
-
-      <div class="hero__model">
+      <div id="arm-demo">
+        <div class="arm-layout">
+          <div class="arm-scene">
+            <div class="arm-row arm-tools">
+              <div class="arm-switch" role="group" aria-label="取付方式">
+                <button data-mount="wall" aria-pressed="true">壁取付型</button>
+                <button data-mount="ceiling" aria-pressed="false">天井取付型</button>
+              </div>
+              <button id="arm-hose" aria-pressed="true">ダクトあり</button>
+            </div>
+            <div id="arm-stage">
+              <div id="arm-status" role="status">可動モデルを読み込み中…</div>
+              <div id="arm-pin" hidden></div>
+            </div>
+            <div class="arm-row arm-cameras">
+              <div class="arm-switch" role="group" aria-label="見る角度">
+                <button data-view="iso" aria-pressed="true">斜め</button>
+                <button data-view="side" aria-pressed="false">横から</button>
+                <button data-view="top" aria-pressed="false">上から</button>
+              </div>
+              <div class="arm-switch" role="group" aria-label="拡大縮小">
+                <button data-zoom="-1" aria-label="縮小">−</button>
+                <button data-zoom="1" aria-label="拡大">＋</button>
+              </div>
+            </div>
+          </div>
+          <div class="arm-panel">
+            <div class="arm-row"><h3>アームを動かす</h3><button class="arm-reset" id="arm-reset">初期状態に戻す</button></div>
+            <div id="arm-controls"></div>
+            <button id="arm-play">▶　実機の動きを見る</button>
+          </div>
+        </div>
+        <div class="arm-presets">
+          <strong>姿勢を試す</strong>
+          <button data-pose="long">遠くに伸ばす</button>
+          <button data-pose="up">上に逃がす</button>
+          <button data-pose="near">手元に寄せる</button>
+        </div>
+        <p class="arm-note">可動イメージです。寸法、ホースの曲がり方、可動範囲は設置条件により異なります。<span id="arm-proviso"></span></p>
+        <dialog id="arm-movie" aria-labelledby="arm-chapter">
+          <div class="arm-row"><strong id="arm-chapter"></strong><button id="arm-close">閉じる</button></div>
+          <video controls playsinline preload="none"></video>
+        </dialog>
+      </div>
+      <div class="hero__model" id="arm-look" hidden>
         <div class="model-viewer-container">
           <div class="model-viewer__toggle">
             <button class="model-toggle-btn active" data-model="./assets/images/hero/supportarm.glb">
@@ -1160,7 +1210,7 @@
 
           <model-viewer
             id="product-viewer"
-            src="./assets/images/hero/supportarm.glb"
+            data-initial-src="./assets/images/hero/supportarm.glb"
             alt="サポートアームの3Dモデル"
             camera-controls
             touch-action="pan-y"
