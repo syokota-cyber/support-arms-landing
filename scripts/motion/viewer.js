@@ -118,7 +118,7 @@ async function init(){
   if(started||$('#arm-demo').hidden)return;
   started=true;
   try{
-    const {createScene}=await import('./scene.js');
+    const {createScene}=await import('./scene.js?v=20261214-satin');
     renderer=await createScene($('#arm-stage'),$('#arm-pin'),()=>choose('[data-view]','view',''));
     $('#arm-status').hidden=true;update();
     camera($('[data-view][aria-pressed=true]')?.dataset.view||'iso');
