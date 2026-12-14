@@ -20,6 +20,17 @@ export async function createScene(stage,pin,onOrbit){
   const get=name=>model.getObjectByName(name);
   const wall=get('Wall'),ceiling=get('Ceiling'),shoulder=get('Shoulder'),elbow=get('Elbow'),
         outer=get('Outer'),inner=get('Inner'),tip=get('Tip'),mouth=get('Mouth');
+  // Soften the room lights on the sleeve and both rolled edges only.
+  // The source materials are also used by the arm and its joints.
+  mouth.traverse(part=>{
+    if(!part.isMesh)return;
+    const satin=part.material.clone();
+    satin.roughness=.8;
+    satin.metalness=.68;
+    satin.envMap=scene.environment;
+    satin.envMapIntensity=.46;
+    part.material=satin;
+  });
   const pivot=new T.Group();
   model.add(pivot);pivot.add(shoulder,elbow);
   const pipe=new T.Group();pivot.add(pipe);
