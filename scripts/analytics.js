@@ -2,7 +2,7 @@
  * GA4 計測モジュール
  *
  * 既存の計測（contact_click / faq_click / contact_form_submit / guide_download /
- * product_3d_* / video_load / scroll_depth など）は scripts/main.js に残したまま、
+ * video_load / scroll_depth など）は scripts/main.js に残したまま、
  * このファイルでは以下の3つを追加する。
  *
  *   1. section_view        … どのセクションが実際に見られたか

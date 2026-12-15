@@ -64,12 +64,20 @@ ceiling=node('Ceiling')
 box(ceiling,(0,0,604),(180,180,12))
 for i in (-65,65):
     for j in (-65,65):bolt(ceiling,(i,j,596),'Z',9)
-box(ceiling,(0,0,359),(48,48,480))
-for z in (568,140):box(ceiling,(0,0,z),(54,54,60),bright)
-cyl(ceiling,(0,0,86),34,60,'Z',dark)
-for z in (115,58):cyl(ceiling,(0,0,z),37,10,'Z',bright)
-for z in (560,150):
-    for s in (-1,1):bolt(ceiling,(0,s*28,z))
+# Fixed post and separate vertical-axis joint (manual pp. 9, 16).
+box(ceiling,(0,0,394),(56,56,408))
+for s in (-1,1):
+    bolt(ceiling,(0,s*29,560))
+    bolt(ceiling,(s*29,0,560),'X')
+    bolt(ceiling,(0,s*29,202))
+cyl(ceiling,(0,0,185),26,10,'Z',bright)
+# The joint origin also anchors the viewer's yaw callout.
+swivel=node('CeilingSwivel',ceiling,(0,0,125))
+box(swivel,(0,0,0),(54,54,110),steel,3)
+box(swivel,(0,0,-67),(36,36,36),bright)
+for s in (-1,1):
+    for x,z in ((-14,42),(14,42),(0,-8),(0,-38)):
+        bolt(swivel,(x,s*28,z),'Y',6)
 el=node('Elbow')
 cyl(el,(0,0,0),54,68)
 for g in (el,sw):

@@ -115,10 +115,10 @@ movie.onclose=()=>video.pause();
 
 let started=false;
 async function init(){
-  if(started||$('#arm-demo').hidden)return;
+  if(started)return;
   started=true;
   try{
-    const {createScene}=await import('./scene.js?v=20261214-satin');
+    const {createScene}=await import('./scene.js?v=20261215-swivel');
     renderer=await createScene($('#arm-stage'),$('#arm-pin'),()=>choose('[data-view]','view',''));
     $('#arm-status').hidden=true;update();
     camera($('[data-view][aria-pressed=true]')?.dataset.view||'iso');
@@ -131,19 +131,5 @@ const observer=new IntersectionObserver(entries=>{
   if(entries.some(e=>e.isIntersecting)){observer.disconnect();init()}
 },{rootMargin:'350px'});
 observer.observe(root);
-buttons('[data-panel]',b=>{
-  const mode=b.dataset.panel;
-  choose('[data-panel]','panel',mode);
-  $('#arm-demo').hidden=mode!=='arm-demo';$('#arm-look').hidden=mode!=='arm-look';
-  $('.motion-title .section-subtitle').textContent=mode==='arm-demo'?'画面をドラッグして視点を変更。スライダーでアームを動かせます。':'外観を切り替えて確認できます。ARは対応端末で利用できます。';
-  if(mode==='arm-demo'){init();return}
-  const el=$('#product-viewer');
-  if(!el.hasAttribute('src'))el.setAttribute('src',el.dataset.initialSrc);
-  if(!customElements.get('model-viewer')&&!document.getElementById('arm-library')){
-    const lib=document.createElement('script');lib.type='module';lib.id='arm-library';
-    lib.src='https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js';
-    lib.onerror=()=>{el.querySelector('[slot=poster]').textContent='外観の表示にはインターネット接続が必要です。';lib.remove()};
-    document.head.append(lib);
-  }
-});
+
 update();

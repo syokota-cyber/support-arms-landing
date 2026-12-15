@@ -324,30 +324,6 @@ function showFormResult(el, type, message) {
 }
 
 // ====================================
-// 3D Model Viewer Enhancement
-// ====================================
-const modelViewer = document.getElementById('product-viewer');
-
-if (modelViewer) {
-  // Model toggle buttons (ダクトあり/なし切り替え)
-  const toggleButtons = document.querySelectorAll('.model-toggle-btn');
-
-  toggleButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const modelSrc = btn.getAttribute('data-model');
-      if (!modelSrc) return;
-
-      // Update active state
-      toggleButtons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      // Change model source
-      modelViewer.setAttribute('src', modelSrc);
-    });
-  });
-}
-
-// ====================================
 // Video Background Optimization
 // ====================================
 const heroVideo = document.querySelector('.hero__video');
@@ -544,38 +520,6 @@ const initFaqAccordion = () => {
 initFaqAccordion();
 
 // ====================================
-// 360 Viewer (Swap Models)
-// ====================================
-const initViewer360 = () => {
-  const model = document.getElementById('viewer360Model');
-  const btnArm = document.getElementById('viewer360BtnArm');
-  const btnDuct = document.getElementById('viewer360BtnDuct');
-
-  if (!model || !btnArm || !btnDuct) return;
-
-  const setActive = (activeBtn, inactiveBtn) => {
-    activeBtn.classList.add('is-active');
-    inactiveBtn.classList.remove('is-active');
-    activeBtn.setAttribute('aria-pressed', 'true');
-    inactiveBtn.setAttribute('aria-pressed', 'false');
-  };
-
-  const swapModel = (btnToActivate, btnToDeactivate) => {
-    const nextSrc = btnToActivate.getAttribute('data-model-src');
-    if (!nextSrc) return;
-
-    // Swap model
-    model.setAttribute('src', nextSrc);
-    setActive(btnToActivate, btnToDeactivate);
-  };
-
-  btnArm.addEventListener('click', () => swapModel(btnArm, btnDuct));
-  btnDuct.addEventListener('click', () => swapModel(btnDuct, btnArm));
-};
-
-initViewer360();
-
-// ====================================
 // Application Detail Modal Functionality
 // ====================================
 const initAppModals = () => {
@@ -742,28 +686,6 @@ if (typeof gtag !== 'undefined') {
       });
     });
   });
-
-  // Track 3D model interactions
-  const modelViewer = document.getElementById('product-viewer');
-  if (modelViewer) {
-    modelViewer.addEventListener('load', () => {
-      gtag('event', 'product_3d_load', {
-        'event_category': '3D Model',
-        'event_label': 'Product Viewer'
-      });
-    });
-
-    // Track model toggle button clicks
-    document.querySelectorAll('.model-toggle-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const modelType = btn.textContent.trim();
-        gtag('event', 'product_3d_toggle', {
-          'event_category': '3D Model',
-          'event_label': modelType
-        });
-      });
-    });
-  }
 }
 
 // ====================================

@@ -15,10 +15,11 @@ export async function createScene(stage,pin,onOrbit){
   const key=new T.DirectionalLight(0xffffff,1.7);
   key.position.set(2,5,4);
   scene.add(key,new T.HemisphereLight(0xeef6ff,0xbac4d3,1.1));
-  const model=(await new T.GLTFLoader().loadAsync(new URL('../../assets/motion/arm.glb',import.meta.url).href)).scene;
+  const model=(await new T.GLTFLoader().loadAsync(new URL('../../assets/motion/arm.glb?v=20261215-swivel',import.meta.url).href)).scene;
   scene.add(model);
   const get=name=>model.getObjectByName(name);
-  const wall=get('Wall'),ceiling=get('Ceiling'),shoulder=get('Shoulder'),elbow=get('Elbow'),
+  const wall=get('Wall'),ceiling=get('Ceiling'),swivel=get('CeilingSwivel'),
+        shoulder=get('Shoulder'),elbow=get('Elbow'),
         outer=get('Outer'),inner=get('Inner'),tip=get('Tip'),mouth=get('Mouth');
   // Soften the room lights on the sleeve and both rolled edges only.
   // The source materials are also used by the arm and its joints.
@@ -32,19 +33,18 @@ export async function createScene(stage,pin,onOrbit){
     part.material=satin;
   });
   const pivot=new T.Group();
-  model.add(pivot);pivot.add(shoulder,elbow);
+  model.add(pivot);pivot.add(shoulder,swivel,elbow);
   const pipe=new T.Group();pivot.add(pipe);
   const rubber=new T.MeshStandardMaterial({color:0x28323d,metalness:.12,roughness:.54,side:T.DoubleSide});
   const bandMaterial=new T.MeshStandardMaterial({color:0xb7c4cf,roughness:.29,metalness:.82,side:T.DoubleSide});
-  const bands=[0,1,2].map(()=>{
-    const b=new T.Mesh(new T.CylinderGeometry(.086,.086,.029,40,1,true),bandMaterial);
-    pipe.add(b);return b;
+  // One duct support on each rail. Leave the elbow free to bend.
+  const supports=[{rail:'base',t:.12},{rail:'outer',t:.73}].map(({rail,t})=>{
+    const band=new T.Mesh(new T.CylinderGeometry(.086,.086,.029,40,1,true),bandMaterial);
+    const guide=new T.Mesh(new T.CylinderGeometry(.006,.006,1,12),bandMaterial);
+    pipe.add(band,guide);
+    return {rail,t,band,guide};
   });
   const tube=new T.Mesh(undefined,rubber);pipe.add(tube);
-  const guides=bands.map(()=>{
-    const mesh=new T.Mesh(new T.CylinderGeometry(.006,.006,1,12),bandMaterial);
-    pipe.add(mesh);return mesh;
-  });
   const marker=new T.Mesh(new T.SphereGeometry(.019,24,12),new T.MeshBasicMaterial({color:0x0082de,depthTest:false}));
   marker.renderOrder=100;scene.add(marker);
   // Build the hose through the clamp guides. Corrugations use a single mesh.
@@ -67,14 +67,13 @@ export async function createScene(stage,pin,onOrbit){
     }
     geo.computeVertexNormals();
     tube.geometry.dispose();tube.geometry=geo;
-    bands.forEach((band,i)=>{
-      const t=[.12,.47,.73][i];
+    supports.forEach(({rail,t,band,guide})=>{
       band.position.copy(curve.getPointAt(t));
       band.quaternion.setFromUnitVectors(V(0,1,0),curve.getTangentAt(t));
-      const guide=guides[i], pos=band.position;
-      const rail=(i===0 ? (wallMode?V(.688,-.398,0):V(0,.61,0)) : local(outer,.66,0,0));
-      const start=i===0?V():elbow.position.clone();
-      const axis=rail.clone().sub(start);
+      const pos=band.position;
+      const end=rail==='base' ? (wallMode?elbow.position:V(0,.61,0)) : local(outer,.66,0,0);
+      const start=rail==='base'?V():elbow.position;
+      const axis=end.clone().sub(start);
       const target=start.clone().addScaledVector(axis,Math.max(0,Math.min(1,pos.clone().sub(start).dot(axis)/axis.lengthSq())));
       const span=target.sub(pos);
       guide.scale.y=Math.max(0,span.length()-.074);
@@ -90,7 +89,7 @@ export async function createScene(stage,pin,onOrbit){
   function apply(){
     const {mount,yaw,height,extension,tilt,side,hose,active}=pose;
     wallMode=mount==='wall';
-    wall.visible=shoulder.visible=wallMode;ceiling.visible=!wallMode;
+    wall.visible=shoulder.visible=wallMode;ceiling.visible=swivel.visible=!wallMode;
     elbow.position.set(wallMode?.688:0,wallMode?-.398:0,0);
     pivot.rotation.y=rad(yaw);
     outer.rotation.z=rad(-90+.9*height);
@@ -99,7 +98,7 @@ export async function createScene(stage,pin,onOrbit){
     model.updateMatrixWorld(true);
     pipe.visible=hose;
     if(hose)bend(wallMode);
-    selected={yaw:wallMode?shoulder:elbow,height:elbow,extension:outer,tilt:tip,side:tip}[active];
+    selected={yaw:wallMode?shoulder:swivel,height:elbow,extension:outer,tilt:tip,side:tip}[active];
     marker.position.copy(selected.localToWorld(active==='extension'?V(.677,0,0):V()));
     pin.textContent={yaw:'旋回軸',height:'関節',extension:'伸縮部',tilt:'吸引口',side:'吸引口'}[active];
     dirty=false;
@@ -120,7 +119,7 @@ export async function createScene(stage,pin,onOrbit){
       if(node.visible)bounds.expandByPoint(node.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
     }
     if(pipe.visible){
-      for(const b of bands)bounds.expandByPoint(b.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
+      for(const {band} of supports)bounds.expandByPoint(band.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
       bounds.expandByPoint(pivot.localToWorld(wallMode?V(-.023,-.189,-.11):V(-.31,.38,-.112)).applyMatrix4(camera.matrixWorldInverse));
     }
     const size=bounds.getSize(V()),mid=bounds.getCenter(V());
@@ -135,8 +134,9 @@ export async function createScene(stage,pin,onOrbit){
     const px=(pt.x+1)*width/2,py=(1-pt.y)*height/2;
     pin.hidden=px<0||px>width||py<0||py>height;
     // Keep the label off the projected arm, including steep and overhead views.
-    const path=[wallMode?shoulder:ceiling,elbow,inner,tip,mouth].map(o=>{
-      const v=o.getWorldPosition(V()).project(camera);
+    const base=wallMode?shoulder.getWorldPosition(V()):ceiling.localToWorld(V(0,.61,0));
+    const path=[base,...[elbow,inner,tip,mouth].map(o=>o.getWorldPosition(V()))].map(point=>{
+      const v=point.project(camera);
       return [(v.x+1)*width/2,(1-v.y)*height/2];
     });
     const score=([x,y])=>{
@@ -148,7 +148,9 @@ export async function createScene(stage,pin,onOrbit){
       }
       return Math.min(best,1.85);
     };
-    const positions=[[48,-42],[-48,-42],[48,42],[-48,42],[0,-58],[0,58],[72,0],[-72,0]].map(([x,y])=>[px+x,py+y]);
+    const offsets=[[48,-42],[-48,-42],[48,42],[-48,42],[0,-58],[0,58],[72,0],[-72,0]];
+    if(selected===swivel)offsets.unshift([88,0],[-88,0]);
+    const positions=offsets.map(([x,y])=>[px+x,py+y]);
     const [lx,ly]=positions.sort((a,b)=>score(b)-score(a))[0];
     pin.style.left=lx+'px';pin.style.top=ly+'px';
     pin.style.setProperty('--leader-length',Math.max(0,Math.hypot(px-lx,py-ly)-5)+'px');

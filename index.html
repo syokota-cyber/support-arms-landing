@@ -224,8 +224,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Noto+Serif+JP:wght@400;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
   <!-- 3D Model Viewer -->
-  <link rel="stylesheet" href="./styles/arm-motion.css">
-  <script type="module" src="./scripts/motion/viewer.js?v=20261214-satin"></script>
+  <link rel="stylesheet" href="./styles/arm-motion.css?v=20261215-two-links">
+  <script type="module" src="./scripts/motion/viewer.js?v=20261215-swivel"></script>
 </head>
 <body>
 
@@ -1141,14 +1141,8 @@
   <section class="viewer360-section" id="viewer360-header">
     <div class="container">
       <div class="motion-title">
-        <div>
-          <h2 class="section-title">360°で見て、動かしてみる</h2>
-          <p class="section-subtitle">画面をドラッグして視点を変更。スライダーでアームを動かせます。</p>
-        </div>
-        <div class="arm-switch" aria-label="表示モード" role="group">
-          <button type="button" data-panel="arm-demo" aria-pressed="true">動かして試す</button>
-          <button type="button" data-panel="arm-look" aria-pressed="false">外観・ARを見る</button>
-        </div>
+        <h2 class="section-title">360°で見て、動かしてみる</h2>
+        <p class="section-subtitle">画面をドラッグして視点を変更。スライダーでアームを動かせます。</p>
       </div>
       <div id="arm-demo">
         <div class="arm-layout">
@@ -1193,54 +1187,6 @@
           <div class="arm-row"><strong id="arm-chapter"></strong><button id="arm-close">閉じる</button></div>
           <video controls playsinline preload="none"></video>
         </dialog>
-      </div>
-      <div class="hero__model" id="arm-look" hidden>
-        <div class="model-viewer-container">
-          <div class="model-viewer__toggle">
-            <button class="model-toggle-btn active" data-model="./assets/images/hero/supportarm.glb">
-              ダクトなし
-            </button>
-            <button class="model-toggle-btn" data-model="./assets/images/hero/with_duct.glb?v=2">
-              ダクトあり
-            </button>
-            <button class="model-toggle-btn" data-model="./assets/images/hero/with_tablet.glb?v=3">
-              タブレット
-            </button>
-          </div>
-
-          <model-viewer
-            id="product-viewer"
-            data-initial-src="./assets/images/hero/supportarm.glb"
-            alt="サポートアームの3Dモデル"
-            camera-controls
-            touch-action="pan-y"
-            min-camera-orbit="auto auto 20%"
-            shadow-intensity="1"
-            exposure="1"
-            ar
-            ar-modes="webxr scene-viewer quick-look"
-            class="model-viewer"
-            interaction-prompt="auto">
-
-            <div class="model-viewer__loading" slot="poster">
-              <div class="spinner"></div>
-              <p>3Dモデル読み込み中...</p>
-            </div>
-
-            <button class="model-viewer__ar-button" slot="ar-button">
-              AR で見る
-            </button>
-          </model-viewer>
-
-          <div class="model-viewer__controls">
-            <p class="model-viewer__hint">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-                <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              回転: ドラッグ ／ ズーム: ホイール・ピンチ ／ 移動: Shift＋ドラッグ（タッチは2本指）
-            </p>
-          </div>
-        </div>
       </div>
     </div>
   </section>
