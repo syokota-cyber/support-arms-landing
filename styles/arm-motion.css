@@ -1,11 +1,11 @@
 #viewer360-header{--ink:#132f47;--border:#d4e1ed;--blue:#00467f;scroll-margin-top:var(--header-height);padding:40px 0;color:var(--ink);background:#f6f9fc}
 #viewer360-header [hidden]{display:none!important}
-.motion-title,.arm-row,.arm-switch,.arm-presets,.arm-ends{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.motion-title{margin-bottom:24px;gap:16px;flex-wrap:wrap}
+.arm-row,.arm-switch,.arm-presets,.arm-ends{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.motion-title{margin-bottom:24px}
 .motion-title .section-title{color:var(--ink);font-size:clamp(23px,3vw,33px);margin:0 0 5px;line-height:1.4}
 .motion-title p{font-size:14px}
-:is(#arm-demo,.motion-title) button{border:1px solid var(--border);background:white;border-radius:9px;font-weight:600;font-size:14px;color:var(--blue);padding:9px 15px;line-height:1.45;min-height:42px;white-space:nowrap}
-:is(#arm-demo,.motion-title) button:hover{background:#e4f3ff}
+#arm-demo button{border:1px solid var(--border);background:white;border-radius:9px;font-weight:600;font-size:14px;color:var(--blue);padding:9px 15px;line-height:1.45;min-height:42px;white-space:nowrap}
+#arm-demo button:hover{background:#e4f3ff}
 #viewer360-header :focus-visible{outline:3px solid #d88a27;outline-offset:2px}
 .arm-switch{padding:3px;gap:2px;background:white;border:1px solid var(--border);border-radius:11px}
 #viewer360-header .arm-switch button{border:none;min-height:36px;padding:7px 14px;border-radius:7px}
@@ -41,14 +41,10 @@
 #arm-movie{margin:auto;border:0;background:white;color:var(--ink);width:min(800px,94vw);padding:16px;border-radius:16px}
 #arm-movie::backdrop{background:#071b2dd9}
 #arm-movie video{display:block;width:100%;max-height:72vh;background:#111;margin-top:12px;border-radius:8px}
-#arm-look .model-viewer__ar-button{bottom:80px}
-#arm-look .model-viewer__loading{color:var(--blue)}
 @media(max-width:860px){
  #viewer360-header{padding:26px 0}
  .arm-layout{grid-template-columns:1fr}
- .motion-title{margin-bottom:14px;gap:12px}
- .motion-title .arm-switch{width:100%}
- .motion-title button{flex:1}
+ .motion-title{margin-bottom:14px}
  .arm-scene{position:sticky;top:var(--header-height);z-index:2;border-bottom:1px solid var(--border)}
  #arm-stage{min-height:0;height:clamp(160px,25svh,290px);flex:0 0 auto}
  .arm-panel{padding:10px 16px 15px;border-left:0;min-width:0}
@@ -61,7 +57,5 @@
  .arm-presets strong{width:100%}
  #arm-demo .arm-presets button{font-size:12px;padding:8px}
  .arm-presets{gap:6px}
- #arm-look .model-viewer__toggle{white-space:nowrap}
- #arm-look .model-toggle-btn{padding:8px}
 }
 @media(max-height:620px){.arm-scene{position:relative;top:auto}}
