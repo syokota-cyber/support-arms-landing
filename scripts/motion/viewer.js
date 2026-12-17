@@ -118,7 +118,7 @@ async function init(){
   if(started)return;
   started=true;
   try{
-    const {createScene}=await import('./scene.js?v=20261215-swivel');
+    const {createScene}=await import('./scene.js?v=20261217-fixed-mount');
     renderer=await createScene($('#arm-stage'),$('#arm-pin'),()=>choose('[data-view]','view',''));
     $('#arm-status').hidden=true;update();
     camera($('[data-view][aria-pressed=true]')?.dataset.view||'iso');

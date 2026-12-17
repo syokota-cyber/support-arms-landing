@@ -32,30 +32,92 @@ export async function createScene(stage,pin,onOrbit){
     satin.envMapIntensity=.46;
     part.material=satin;
   });
-  const pivot=new T.Group();
-  model.add(pivot);pivot.add(shoulder,swivel,elbow);
-  const pipe=new T.Group();pivot.add(pipe);
+  // The ceiling post is fixed. Rotate the arm about the vertical joint below it.
+  const pivot=new T.Group(),pipe=new T.Group();
+  const swivelOrigin=swivel.position.clone();
+  model.add(pivot,pipe);pivot.add(shoulder,swivel,elbow);
+  swivel.position.set(0,0,0);
   const rubber=new T.MeshStandardMaterial({color:0x28323d,metalness:.12,roughness:.54,side:T.DoubleSide});
   const bandMaterial=new T.MeshStandardMaterial({color:0xb7c4cf,roughness:.29,metalness:.82,side:T.DoubleSide});
   // One duct support on each rail. Leave the elbow free to bend.
-  const supports=[{rail:'base',t:.12},{rail:'outer',t:.73}].map(({rail,t})=>{
+  const supports=['base','outer'].map(rail=>{
     const band=new T.Mesh(new T.CylinderGeometry(.086,.086,.029,40,1,true),bandMaterial);
     const guide=new T.Mesh(new T.CylinderGeometry(.006,.006,1,12),bandMaterial);
     pipe.add(band,guide);
-    return {rail,t,band,guide};
+    return {rail,band,guide};
   });
   const tube=new T.Mesh(undefined,rubber);pipe.add(tube);
   const marker=new T.Mesh(new T.SphereGeometry(.019,24,12),new T.MeshBasicMaterial({color:0x0082de,depthTest:false}));
   marker.renderOrder=100;scene.add(marker);
-  // Build the hose through the clamp guides. Corrugations use a single mesh.
+  const inlet=V(-.35,.455,-.165), upperClamp=V(-.14,.455,-.165);
+  const wallInlet=V(-.079,-.235,0), wallNeck=V(.015,-.235,0);
+  const inPipe=(node,x,y,z)=>pipe.worldToLocal(node.localToWorld(V(x,y,z)));
+  function wallHose(){
+    // The connection stays normal to the wall. Both bands travel with the arm.
+    // Blend in the yaw over the free section; allow slack at either limit.
+    const yaw=pivot.rotation.y,turn=Math.sin(yaw)**2,axis=V(0,1,0);
+    const points=[wallInlet,wallNeck,V(.085,-.235,0),V(.131,-.235,0),
+      V(.295,-.31-.09*turn,0).applyAxisAngle(axis,yaw*.25),
+      V(.397,-.38-.055*turn,-.02).applyAxisAngle(axis,yaw*.64),
+      inPipe(pivot,.45,-.432,-.11),
+      inPipe(pivot,.595,-.5,-.155),
+      inPipe(outer,.21,-.124,-.14),inPipe(outer,.38,-.11,-.135),
+      inPipe(mouth,-.16,0,0),inPipe(mouth,-.052,0,0)];
+    return smoothHose(points);
+  }
+  function ceilingHose(){
+    // The inlet points along +X. Positive yaw folds the duct back towards
+    // that inlet, so allow more space for the two bends on this side.
+    const yaw=pivot.rotation.y,axis=V(0,1,0),extra=Math.max(0,yaw/Math.PI);
+    const reach=.16+.06*extra;
+    const points=[inlet,upperClamp,V(.02,.455,-.165),V(reach,.455,-.165)];
+    for(let i=0;i<=4;i++){
+      const t=i/4;
+      const depth=.205+extra*(.025+.155*Math.cos(Math.PI*t)**2);
+      const p=V(reach-(reach+.08+.07*extra)*t,.235-.205*t,-depth);
+      points.push(p.applyAxisAngle(axis,yaw*t));
+    }
+    points.push(V(-.10-.05*extra,-.2-.06*extra,-.205-.04*extra).applyAxisAngle(axis,yaw),
+      inPipe(outer,.20-.035*extra,-.185-.03*extra,-.19),inPipe(outer,.36,-.11,-.15),
+      inPipe(mouth,-.16,0,0),inPipe(mouth,-.052,0,0));
+    return smoothHose(points);
+  }
+  function smoothHose(points){
+    const first=points[0],last=points.at(-1);
+    // Smooth the bends with repeated B-spline subdivision. Clamp both ends
+    // to keep the inlet straight and the last ribs inside the nozzle.
+    let smooth=points;
+    for(let pass=0;pass<3;pass++){
+      let dense=[...Array(6).fill(first),...smooth.flatMap(p=>[p,p]),...Array(6).fill(last)];
+      for(let k=0;k<7;k++){
+        dense=dense.slice(1).map((p,i)=>p.clone().lerp(dense[i],.5));
+      }
+      smooth=[first,...dense.slice(3,-3),last];
+    }
+    return smooth;
+  }
+  // Keep the folds at the fixed end stationary as the free length flexes.
+  class HosePath extends T.CatmullRomCurve3 {
+    constructor(points,wallMode){
+      super(points);
+      this.arcLengthDivisions=500;
+      this.ribs=wallMode?91:110;
+      this.split=(wallMode?5:11)/this.ribs;
+      this.fixedLength=wallMode?wallInlet.distanceTo(wallNeck):inlet.distanceTo(upperClamp);
+    }
+    getUtoTmapping(u,distance){
+      if(distance!==undefined)return super.getUtoTmapping(u,distance);
+      // Roundoff at the nozzle can put the lookup just beyond the length table.
+      if(u<=0||u>=1)return Math.max(0,Math.min(1,u));
+      const split=this.split,fixed=this.fixedLength/this.getLength();
+      const fraction=u<=split ? fixed*u/split : fixed+(1-fixed)*(u-split)/(1-split);
+      return super.getUtoTmapping(fraction);
+    }
+  }
   function bend(wallMode){
-    const local=(node,x,y,z)=>pivot.worldToLocal(node.localToWorld(V(x,y,z)));
-    const points=wallMode?[V(-.023,-.189,-.11),V(.18,-.245,-.11),V(.465,-.405,-.11)]:
-      [V(-.31,.38,-.112),V(-.13,.38,-.112),V(.006,.23,-.112)];
-    points.push(local(outer,.13,-.112,-.112),local(outer,.43,-.112,-.112),
-      local(mouth,-.205,0,0),local(mouth,-.052,0,0));
-    const curve=new T.CatmullRomCurve3(points);
-    const ribs=Math.round(curve.getLength()/.019), steps=ribs*4, sides=24;
+    const curve=new HosePath(wallMode?wallHose():ceilingHose(),wallMode);
+    const ribs=curve.ribs;
+    const steps=ribs*4, sides=24;
     const geo=new T.TubeGeometry(curve,steps,.08,sides,false);
     const pos=geo.attributes.position, normal=geo.attributes.normal;
     for(let i=0;i<=steps;i++){
@@ -67,14 +129,28 @@ export async function createScene(stage,pin,onOrbit){
     }
     geo.computeVertexNormals();
     tube.geometry.dispose();tube.geometry=geo;
-    supports.forEach(({rail,t,band,guide})=>{
-      band.position.copy(curve.getPointAt(t));
-      band.quaternion.setFromUnitVectors(V(0,1,0),curve.getTangentAt(t));
+    supports.forEach(({rail,band,guide})=>{
+      const base=rail==='base';
+      const end=base ? (wallMode?inPipe(elbow,0,0,0):V(0,.61,0)) : inPipe(outer,.66,0,0);
+      const start=base?V():inPipe(elbow,0,0,0);
+      const axis=end.clone().sub(start).normalize();
+      const station=base ? (wallMode ? .50 : upperClamp.y) : .43;
+      const target=start.clone().addScaledVector(axis,station);
+      let u;
+      if(base&&!wallMode)u=curve.getUtoTmapping(curve.split);
+      else{
+        // Intersect the hose with the plane through the clamp on its rail.
+        let lo=base ? 0 : .60,hi=base ? .60 : 1;
+        for(let i=0;i<14;i++){
+          const mid=(lo+hi)/2;
+          if(curve.getPoint(mid).sub(target).dot(axis)<0)lo=mid;
+          else hi=mid;
+        }
+        u=(lo+hi)/2;
+      }
+      band.position.copy(curve.getPoint(u));
+      band.quaternion.setFromUnitVectors(V(0,1,0),curve.getTangent(u));
       const pos=band.position;
-      const end=rail==='base' ? (wallMode?elbow.position:V(0,.61,0)) : local(outer,.66,0,0);
-      const start=rail==='base'?V():elbow.position;
-      const axis=end.clone().sub(start);
-      const target=start.clone().addScaledVector(axis,Math.max(0,Math.min(1,pos.clone().sub(start).dot(axis)/axis.lengthSq())));
       const span=target.sub(pos);
       guide.scale.y=Math.max(0,span.length()-.074);
       guide.position.copy(pos).addScaledVector(span.normalize(),.074+guide.scale.y/2);
@@ -90,7 +166,13 @@ export async function createScene(stage,pin,onOrbit){
     const {mount,yaw,height,extension,tilt,side,hose,active}=pose;
     wallMode=mount==='wall';
     wall.visible=shoulder.visible=wallMode;ceiling.visible=swivel.visible=!wallMode;
-    elbow.position.set(wallMode?.688:0,wallMode?-.398:0,0);
+    if(wallMode){
+      pivot.position.set(0,0,0);
+      elbow.position.set(.688,-.398,0);
+    }else{
+      pivot.position.copy(swivelOrigin);
+      elbow.position.copy(swivelOrigin).negate();
+    }
     pivot.rotation.y=rad(yaw);
     outer.rotation.z=rad(-90+.9*height);
     inner.position.x=.716+extension*.001;
@@ -103,31 +185,35 @@ export async function createScene(stage,pin,onOrbit){
     pin.textContent={yaw:'旋回軸',height:'関節',extension:'伸縮部',tilt:'吸引口',side:'吸引口'}[active];
     dirty=false;
   }
+  // Project the full travel envelope, not the current pose. Only the mount
+  // and viewing direction determine the frame, even with the hose hidden.
+  function frameRange(axis){
+    const m=camera.matrixWorldInverse.elements;
+    const x=m[axis],y=m[axis+4],z=m[axis+8];
+    function extent(sign){
+      // The wall arm stays in the forward semicircle. The ceiling arm
+      // can turn through a full circle. Both lower from horizontal to down.
+      const horizontal=wallMode&&sign*x<0 ? Math.abs(z) : Math.hypot(x,z);
+      const elbowOffset=wallMode ? .688*horizontal-.398*sign*y : 0;
+      const reach=.986*Math.hypot(horizontal,Math.min(0,sign*y));
+      // Allow for the tilted nozzle, the duct and the fixed bracket.
+      const bracket=wallMode ? .16 : .61*sign*y+.16;
+      return Math.max(bracket,elbowOffset+reach+.29);
+    }
+    const low=-extent(-1),high=extent(1);
+    return {center:(high+low)/2,size:high-low};
+  }
   function render(){
     frame=0;
     const width=stage.clientWidth,height=stage.clientHeight;
     if(!pose||!width||!height)return;
     if(dirty)apply();
     const aspect=width/height;
-    const lift=Math.max(0,(pose.height-58)/42);
-    const center=wallMode?V(.75,-.68+.32*lift,0):V(.33,-.21+.36*lift,0);
     const dir=V(Math.sin(az)*Math.cos(alt),Math.sin(alt),Math.cos(az)*Math.cos(alt));
-    camera.position.copy(center).addScaledVector(dir,6);camera.lookAt(center);camera.updateMatrixWorld();
-    // Keep the normal working pose at a fixed scale. Reframe if a swivel would go off-screen.
-    const bounds=new T.Box3();
-    for(const node of [wallMode?wall:ceiling,elbow,shoulder,tip,mouth,outer]){
-      if(node.visible)bounds.expandByPoint(node.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
-    }
-    if(pipe.visible){
-      for(const {band} of supports)bounds.expandByPoint(band.getWorldPosition(V()).applyMatrix4(camera.matrixWorldInverse));
-      bounds.expandByPoint(pivot.localToWorld(wallMode?V(-.023,-.189,-.11):V(-.31,.38,-.112)).applyMatrix4(camera.matrixWorldInverse));
-    }
-    const size=bounds.getSize(V()),mid=bounds.getCenter(V());
-    const span=Math.max(wallMode?1.83:2.02,size.y+.46,(size.x+.49)/aspect);
-    const offset=(axis,space)=>Math.max(bounds.max[axis]+.21-space,Math.min(bounds.min[axis]-.21+space,mid[axis]*(axis==='x'?.44:.28)));
-    const half=span/(2*scale);
-    const x=offset('x',span*aspect/2)+shift.x+mid.x*Math.max(0,1-1/scale);
-    const y=offset('y',span/2)+shift.y+mid.y*Math.max(0,1-1/scale);
+    camera.position.copy(dir).multiplyScalar(6);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+    const horizontal=frameRange(0),vertical=frameRange(1);
+    const half=Math.max(vertical.size,horizontal.size/aspect)/(2*scale);
+    const x=horizontal.center+shift.x,y=vertical.center+shift.y;
     Object.assign(camera,{left:x-half*aspect,right:x+half*aspect,bottom:y-half,top:y+half});
     camera.updateProjectionMatrix();
     const pt=marker.position.clone().project(camera);
@@ -141,6 +227,8 @@ export async function createScene(stage,pin,onOrbit){
     });
     const score=([x,y])=>{
       if(x<37||x>width-37||y<17||y>height-17)return -1;
+      // Keep the wall pivot label stationary while the arm passes below it.
+      if(selected===shoulder)return Math.hypot(x-width/2,y-height/2);
       let best=10;
       for(let i=1;i<path.length;i++) for(let n=0;n<=16;n++){
         const dx=path[i][0]-path[i-1][0],dy=path[i][1]-path[i-1][1];
