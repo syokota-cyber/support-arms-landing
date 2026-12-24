@@ -64,7 +64,7 @@ test('価格改定：変える行だけ入力・改定率・「別途」・並�
   let csv = tableToCsv(DEFAULT_PRICES);
   csv = setCells(csv, 'arm.SAK150', { value: '"¥330,000"' });
   csv = setCells(csv, 'install.wall', { rate: '3%' });           // 25,000 → 25,750 → 100円単位で 25,800
-  csv = setCells(csv, 'hood.sus.200', { rate: '0.05' });         // Excel の 5%（0.05）→ 27,300
+  csv = setCells(csv, 'hood.sus.200', { rate: '0.05' });         // Excel の 5%（0.05）→ 42,000
   csv = setCells(csv, 'travel.kanto', { value: '別途' });
   csv = setCells(csv, 'arm.SAT100', { value: '360000', rate: '10' }); // 両方あれば新しい価格を使う
   const [header, ...rows] = csv.trim().split('\r\n');
@@ -77,7 +77,7 @@ test('価格改定：変える行だけ入力・改定率・「別途」・並�
   assert.deepEqual(errors, []);
   assert.equal(table.arms.SAK150, 330000);
   assert.equal(table.install.wall, 25800);
-  assert.equal(table.hoods.sus[200], 27300);
+  assert.equal(table.hoods.sus[200], 42000);
   assert.equal(table.travel.kanto, null);
   assert.equal(table.arms.SAT100, 360000);
   assert.equal(table.arms.SAT200, 380000);
@@ -169,8 +169,8 @@ test('記入用シート：ダミー価格を載せず、空欄は「未記入�
   assert.deepEqual(rows[headerAt], FILL_HEADER);
   const dataRows = rows.slice(headerAt + 1);
   assert.equal(dataRows.length, PRICE_ROWS.filter((r) => !r.adminOnly).length);
-  // 今の（ダミーの）価格は載っていない
-  assert.ok(!JSON.stringify(rows).includes('320000'));
+  // 今の価格は載っていない
+  assert.ok(!JSON.stringify(rows).includes(String(DEFAULT_PRICES.arms.SAK150)));
   assert.ok(dataRows.every((r) => !r[4]), '記入欄は空欄');
   assert.ok(dataRows.every((r) => r[3]), 'すべての行に説明がある');
 

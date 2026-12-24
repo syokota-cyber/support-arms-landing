@@ -21,6 +21,14 @@ test('全都道府県が配送エリアに対応している', () => {
   }
 });
 
+test('本体とステンレスフードの初期価格は、公開中の仕様一覧PDF（2026/12/24付）と同じ', () => {
+  for (const d of [100, 150, 200]) {
+    assert.equal(P.arms[`SAK${d}`], 430000);
+    assert.equal(P.arms[`SAT${d}`], 480000);
+  }
+  assert.deepEqual(P.hoods.sus, { 100: 36000, 150: 38000, 200: 40000 });
+});
+
 test('本体＋フードの単価', () => {
   assert.equal(itemUnitPrice(item(), P), P.arms.SAK150);
   assert.equal(itemUnitPrice(item({ mount: 'ceiling', diameter: 200, hood: 'sus' }), P),
