@@ -63,6 +63,10 @@
     },
     "telephone": "+81-3-3756-1511",
     "faxNumber": "+81-3-3750-2865",
+    "areaServed": {
+      "@type": "Country",
+      "name": "Japan"
+    },
     "sameAs": [
       "https://www.youtube.com/@iwashirokougyou"
     ]
@@ -125,6 +129,10 @@
       "url": "https://support-arm.com/#contact",
       "availability": "https://schema.org/MadeToOrder",
       "priceCurrency": "JPY",
+      "eligibleRegion": {
+        "@type": "Country",
+        "name": "JP"
+      },
       "seller": {
         "@type": "Organization",
         "name": "岩代工業株式会社"
@@ -208,7 +216,7 @@
   </script>
 
   <!-- Stylesheets -->
-  <link rel="stylesheet" href="./styles/main.css?v=20260616a">
+  <link rel="stylesheet" href="./styles/main.css?v=20261109a">
   <link rel="stylesheet" href="./styles/quote-entry.css?v=20261201h">
 
   <!-- Google Fonts -->
@@ -386,6 +394,9 @@
           <li><button type="button" data-explainer-seek="36.35"><span>05</span>天井付け型<small>0:36</small></button></li>
           <li><button type="button" data-explainer-seek="44"><span>06</span>吸引口の形状<small>0:44</small></button></li>
         </ol>
+        <p class="explainer__more">
+          <a href="https://youtu.be/etoMjmXrzio" target="_blank" rel="noopener">ナレーション付きの解説（約2分）を YouTube で見る<span aria-hidden="true">↗</span></a>
+        </p>
       </div>
     </div>
   </section>
@@ -1063,6 +1074,19 @@
       </div>
 
       <div class="videos-grid" data-animate>
+        <div class="video-card video-card--featured">
+          <div class="video-card__wrapper">
+            <iframe
+              src="https://www.youtube.com/embed/etoMjmXrzio"
+              title="溶接ヒューム・粉塵の排気ダクトを支えるアーム｜3関節＋1伸縮のサポートアーム｜岩代工業"
+              loading="lazy"
+              frameborder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowfullscreen>
+            </iframe>
+          </div>
+        </div>
+
         <div class="video-card">
           <div class="video-card__wrapper">
             <iframe 
@@ -1504,7 +1528,7 @@
             <h3 class="specs-manual__title">仕様一覧</h3>
             <p class="specs-manual__description">各型式の仕様を一覧でご確認いただけます</p>
           </div>
-          <a href="./assets/サポートアーム%E3%80%80仕様一覧%E3%80%80金額無し.pdf" target="_blank" class="btn btn--primary">
+          <a href="./assets/サポートアーム%E3%80%80仕様一覧%E3%80%80岩代工業株式会社.pdf" target="_blank" class="btn btn--primary">
             <svg class="btn__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke-width="2"/>
               <polyline points="14,2 14,8 20,8" stroke-width="2"/>
@@ -1636,7 +1660,7 @@
           「この用途に使える？」「取付方法は？」など、<br class="pc-only">どんなことでもお気軽にご相談ください。
         </p>
         <a href="#contact" class="btn btn--primary">ご相談・お見積もり</a>
-        <p class="mid-cta__note">※ 3営業日以内にご回答します</p>
+        <p class="mid-cta__note">※ 2〜4営業日以内にご回答します</p>
       </div>
     </div>
   </div>
@@ -2424,7 +2448,7 @@
           <form class="contact-form" id="contactForm">
             <div class="form-row">
               <div class="form-group">
-                <label for="company" class="form-label">会社名 <span class="required">*</span></label>
+                <label for="company" class="form-label">会社名・団体名 <span class="required">*</span></label>
                 <input type="text" id="company" name="company" class="form-input" placeholder="例: 株式会社〇〇製作所" required>
               </div>
               <div class="form-group">
@@ -2507,10 +2531,11 @@
             </div>
 
             <button type="submit" class="btn btn--primary btn--large btn--full" id="contactSubmitBtn">
-              送信する（3営業日以内に回答します）
+              送信する（2〜4営業日以内に回答します）
             </button>
 
             <div class="form-notes">
+              <p>※ 企業・団体さまからのご依頼を、日本国内の事業所への納品で承っています。</p>
               <p>※ ご相談だけでも歓迎です</p>
               <p>※ 個人情報はお見積もり対応以外には使用しません</p>
             </div>
