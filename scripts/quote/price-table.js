@@ -9,7 +9,7 @@
  * {
  *   provisional: true/false,               // true のあいだは画面に「テスト版」、帳票に透かし
  *   arms:     { SAK100, SAK150, SAK200, SAT100, SAT150, SAT200 },
- *   hoods:    { sus: { 100, 150, 200 }, alu: { 100, 150, 200 } },
+ *   hoods:    { sus: { 100, 150, 200 } },
  *   pole:     number | null,
  *   shipping: { <エリア>: { base, perExtra } },   // 運賃 = base + perExtra ×（台数−1）。null なら別途
  *   travel:   { <エリア>: number | null },        // 取付工事の出張費
@@ -53,7 +53,7 @@ export const PRICE_ROWS = (() => {
       });
     }
   }
-  for (const hood of ['sus', 'alu']) {
+  for (const hood of Object.keys(HOODS).filter((h) => h !== 'none')) {
     for (const [dia, d] of Object.entries(DIAMETERS)) {
       rows.push({
         code: `hood.${hood}.${dia}`, group: 'フード', label: `${HOODS[hood].label} ${d.label}用`, path: ['hoods', hood, dia], kind: 'yen',
@@ -124,6 +124,9 @@ export const PRICE_ROWS = (() => {
   });
   return rows;
 })();
+
+/** 取り扱いをやめた項目。以前に配った記入用シート・雛形に残っていても読み飛ばす */
+const RETIRED_CODE = /^hood\.alu\./;
 
 const ROW_BY_CODE = new Map(PRICE_ROWS.map((r) => [r.code, r]));
 
@@ -473,6 +476,7 @@ export function rowsToTable(rows, current) {
     const rawValue = at(valueCol);
     const rawRate = at(rateCol);
     const code = at(codeCol);
+    if (RETIRED_CODE.test(code)) return;
     const row = ROW_BY_CODE.get(code)
       || ROW_BY_LABEL.get(norm(`${at(groupCol)}${at(labelCol)}`))
       || ROW_BY_LABEL_ONLY.get(norm(at(labelCol)));

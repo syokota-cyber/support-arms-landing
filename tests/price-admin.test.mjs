@@ -86,6 +86,13 @@ test('価格改定：変える行だけ入力・改定率・「別途」・並�
   assert.equal(parseRate('-2%').value, -0.02);
 });
 
+test('以前の雛形に残っているアルミ製フードの行は読み飛ばす', () => {
+  const csv = `${tableToCsv(DEFAULT_PRICES).trimEnd()}\r\nhood.alu.150,フード,アルミ製フード φ150用,17000,15000,,\r\n`;
+  const { table, errors } = csvToTable(csv, DEFAULT_PRICES);
+  assert.deepEqual(errors, []);
+  assert.equal(table.hoods.alu, undefined);
+});
+
 test('以前の形のCSV（「値」列に全項目）も読める', () => {
   const rows = [['コード', '区分', '項目', '値'], ...PRICE_ROWS.map((r) => [r.code, r.group, r.label, formatValue(r, getAt(DEFAULT_PRICES, r.path))])];
   const { table, errors } = rowsToTable(rows, DEFAULT_PRICES);
@@ -111,7 +118,7 @@ test('入力ミスは行ごとに分かりやすく指摘する', () => {
   assert.equal(parseValue(PRICE_ROWS.find((r) => r.code === 'setting.invoice_reg_no'), 'なし').value, '');
   // 片方だけ別途の運賃は検証で指摘される
   const t = clone(DEFAULT_PRICES);
-  t.shipping.kanto.perExtra = null;
+  t.shipping.kanto = { base: 5000, perExtra: null };
   assert.equal(validatePriceTable(t)[0].code, 'ship.kanto.base');
 });
 
@@ -219,7 +226,7 @@ wb.save(sys.argv[2])
   assert.deepEqual(errors, []);
   assert.equal(table.arms.SAK100, 298000);
   assert.equal(table.arms.SAT200, 328000);
-  assert.equal(table.hoods.alu[150], 15000);
+  assert.equal(table.hoods.sus[150], 15000);
   assert.equal(table.pole, null);
   assert.deepEqual(table.shipping.okinawa, { base: null, perExtra: null });
   assert.deepEqual(table.shipping.kanto, { base: 6000, perExtra: 0 });

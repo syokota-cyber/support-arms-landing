@@ -65,7 +65,6 @@ export const DIAMETERS = {
 export const HOODS = {
   none: { label: 'なし' },
   sus: { label: 'ステンレス製フード' },
-  alu: { label: 'アルミ製フード' },
 };
 
 /** 支柱（壁取付型を壁から離して使う場合） */

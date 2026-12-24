@@ -3,11 +3,15 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestPost, nextQuoteNo, todayJST } from '../functions/api/quote.js';
-import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
+import { DEFAULT_PRICES } from '../functions/_lib/default-prices.js';
 import { paymentDue } from '../scripts/quote/pricing.js';
 import { onRequestGet as onViewGet } from '../functions/api/quote-view.js';
 
+/** 運賃に金額が入っている価格表（初期値は全国「別途お見積り」なので、注文の流れはこの価格表で確かめる） */
+const P = { ...DEFAULT_PRICES, shipping: { ...DEFAULT_PRICES.shipping, kansai: { base: 8000, perExtra: 4000 } } };
+
 const ENV = {
+  PRICE_STORE: { get: async () => ({ table: P, meta: {} }) },
   TURNSTILE_SECRET_KEY: 'secret',
   RESEND_API_KEY: 're_test',
   GAS_WEBHOOK_URL: 'https://gas.example/exec',
@@ -179,6 +183,30 @@ test('10台以上・別途見積は件名で分かるようにする。注文は
   const pending = await post(body({ kind: 'order', items: [{ mount: 'wall', diameter: 150, hood: 'none', pole: true, qty: 1 }] }));
   assert.equal(pending.status, 400);
   assert.equal(mails().length, 0, 'メールは送らない');
+});
+
+test('初期価格（運賃は別途）：配送の見積は発行でき、注文は受け付けない。工場引取りなら注文できる', async () => {
+  const env = { ...ENV, PRICE_STORE: undefined };
+  const q = await (await post(body(), env)).json();
+  assert.equal(q.success, true);
+  assert.equal(q.quote.hasPending, true);
+  assert.match(mails()[0].text, /別途お見積り/);
+  assert.equal((await post(body({ kind: 'order' }), env)).status, 400);
+  const pickup = await post(body({ kind: 'order', delivery: { prefecture: '大阪府', method: 'pickup', remote: false } }), env);
+  assert.equal(pickup.status, 200);
+});
+
+test('アルミ製フードは受け付けない。以前の見積のリンクからの注文は、案内を出して止める', async () => {
+  assert.equal((await post(body({ items: [{ ...body().items[0], hood: 'alu' }] }))).status, 400);
+  const kv = fakeKV();
+  const env = { ...ENV, QUOTE_STORE: kv };
+  const q = await (await post(body(), env)).json();
+  const rec = JSON.parse(kv.store.get(`quote:${q.token}`).value);
+  rec.state.items[0].hood = 'alu';
+  kv.store.set(`quote:${q.token}`, { value: JSON.stringify(rec), opts: {} });
+  const res = await post(body({ kind: 'order', token: q.token }), env);
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /現在取り扱いのないオプション/);
 });
 
 test('再発行は版数を上げ、件名に【再発行】', async () => {

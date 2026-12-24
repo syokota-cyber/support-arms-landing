@@ -51,7 +51,6 @@ export const DUCT_SIZES = {
 export const HOOD_MEDIA = {
   none: { photo: `${Q}/tip_balljoint.webp`, alt: 'アーム先端のボールジョイント', note: 'ボールジョイントまで' },
   sus: { photo: `${Q}/hood_option.webp`, alt: 'オプションフード', note: '材質：ステンレス' },
-  alu: { photo: `${Q}/hood_option.webp`, alt: 'オプションフード', note: '材質：アルミ' },
 };
 
 /** 製品仕様（LPの製品仕様表より） */

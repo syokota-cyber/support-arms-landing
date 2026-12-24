@@ -427,9 +427,10 @@ function renderZone() {
     return;
   }
   const shipLine = pricedFresh() ? priced.data.quote.lines.find((l) => l.name === '運賃') : null;
-  const ship = state.delivery.method === 'pickup'
-    ? '工場引取り（運賃なし）'
-    : state.delivery.remote || (shipLine && shipLine.amount === null) ? '運賃は別途お見積り' : '運賃は合計に含めて表示します';
+  let ship = '運賃はお見積りの明細に表示します'; // 計算結果がまだ無いとき
+  if (state.delivery.method === 'pickup') ship = '工場引取り（運賃なし）';
+  else if (state.delivery.remote || shipLine?.amount === null) ship = '運賃は別途お見積り';
+  else if (shipLine) ship = '運賃は合計に含めて表示します';
   $('zoneCard').innerHTML = `
     <span class="q-zone__label">配送エリア</span>
     <strong class="q-zone__name">${esc(zone.label)}</strong>
@@ -1378,7 +1379,8 @@ async function openFromLink(token) {
   // この見積の内容をカートに読み込む（このパソコンで作りかけのカートは置き換わる）
   const kind = data.order ? 'order' : 'quote';
   const src = data.state;
-  state.items = src.items.map((it, i) => ({ id: `link-${i}`, ...it }));
+  // 取り扱いをやめたオプションの行は読み込まない（帳票は保存した内容のまま表示する）
+  state.items = src.items.filter((it) => HOODS[it.hood]).map((it, i) => ({ id: `link-${i}`, ...it }));
   state.delivery = { ...src.delivery };
   state.install = { ...src.install };
   state.timing = { ...src.timing };

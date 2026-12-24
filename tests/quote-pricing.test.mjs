@@ -6,8 +6,11 @@ import {
   itemUnitPrice, zoneOf, makeQuoteNo, quoteExpiry, normalizeQty,
   canInvoice, invoiceSkipReason, invoiceNo, paymentDue,
 } from '../scripts/quote/pricing.js';
-import { ZONES, PREFECTURES } from '../scripts/quote/master.js';
-import { DEFAULT_PRICES as P } from '../functions/_lib/default-prices.js';
+import { ZONES, PREFECTURES, HOODS } from '../scripts/quote/master.js';
+import { DEFAULT_PRICES } from '../functions/_lib/default-prices.js';
+
+/** 運賃に金額が入っている価格表（初期値は全国「別途お見積り」。管理画面で金額を登録した場合の確認用） */
+const P = { ...DEFAULT_PRICES, shipping: { ...DEFAULT_PRICES.shipping, kanto: { base: 5000, perExtra: 2500 } } };
 
 const calc = (state) => calculateQuote(state, P);
 
@@ -37,17 +40,32 @@ test('本体＋フードの単価', () => {
 
 test('本体・フード・送料・消費税の合計', () => {
   const q = calc({
-    items: [item({ qty: 3, hood: 'alu' })],
+    items: [item({ qty: 3, hood: 'sus' })],
     delivery: { prefecture: '東京都', method: 'ship' },
     install: { mode: 'self' },
   });
-  const goods = (P.arms.SAK150 + P.hoods.alu[150]) * 3;
+  const goods = (P.arms.SAK150 + P.hoods.sus[150]) * 3;
   const ship = P.shipping.kanto.base + P.shipping.kanto.perExtra * 2;
   assert.equal(q.subtotal, goods + ship);
   assert.equal(q.tax, Math.floor((goods + ship) * 0.1));
   assert.equal(q.total, q.subtotal + q.tax);
   assert.equal(q.hasPending, false);
   assert.equal(q.lines.length, 3);
+});
+
+test('初期価格：運賃は全国「別途お見積り」。配送の注文は受けず、工場引取りなら注文できる', () => {
+  for (const [prefecture] of PREFECTURES) {
+    const q = calculateQuote({ items: [item({ hood: 'sus' })], delivery: { prefecture, method: 'ship' }, install: { mode: 'self' } }, DEFAULT_PRICES);
+    assert.equal(q.lines.find((l) => l.name === '運賃').amount, null, prefecture);
+    assert.equal(q.subtotal, 468000);
+    assert.equal(canInvoice(q), false);
+  }
+  const pickup = calculateQuote({ items: [item()], delivery: { prefecture: '東京都', method: 'pickup' }, install: { mode: 'self' } }, DEFAULT_PRICES);
+  assert.equal(canInvoice(pickup), true);
+});
+
+test('フードの選択肢は「なし」とステンレスだけ', () => {
+  assert.deepEqual(Object.keys(HOODS), ['none', 'sus']);
 });
 
 test('工場引取りなら運賃の行は出ない', () => {

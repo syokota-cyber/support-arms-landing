@@ -36,7 +36,7 @@ import { previewEnv } from '../_lib/preview.js';
 import { loadRecord, saveRecord, newToken, viewUrl, RETENTION_DAYS } from '../_lib/quote-store.js';
 import { CONSULT_UNITS, ISSUER } from '../../scripts/quote/master.js';
 import { loadPrices } from '../_lib/prices.js';
-import { sanitize } from '../_lib/quote-input.js';
+import { sanitize, isValidItem } from '../_lib/quote-input.js';
 
 export { sanitize };
 
@@ -304,6 +304,9 @@ export async function onRequestPost(context) {
     const expiry = quoteExpiry(rec.issued);
     if (dateBefore(expiry, issued)) {
       return json({ success: false, error: `見積の有効期限（${formatDate(expiry)}）を過ぎているため、このリンクからはご注文いただけません。お手数ですが、見積書を発行し直してください。` }, 400);
+    }
+    if (!rec.state.items.every(isValidItem)) {
+      return json({ success: false, error: `お見積りに、現在取り扱いのないオプションが含まれているため、このリンクからはご注文いただけません。お手数ですが、見積書を発行し直すか、お電話（${ISSUER.tel}）でご相談ください。` }, 400);
     }
     Object.assign(state, { items: rec.state.items, delivery: rec.state.delivery, install: rec.state.install, timing: rec.state.timing });
     state.customer.company = rec.state.customer.company;

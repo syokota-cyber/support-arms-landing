@@ -7,25 +7,25 @@
  */
 export const DEFAULT_PRICES = {
   // 本体とステンレスフードは仕様一覧PDF（2026/12/24付）の正式価格。
-  // アルミフード・運賃・出張費・取付費・振込先が仮のままなので、「テスト版」の表示は残す
+  // 出張費・取付費・振込先が仮のままなので、「テスト版」の表示は残す
   provisional: true,
   arms: { SAK100: 430000, SAK150: 430000, SAK200: 430000, SAT100: 480000, SAT150: 480000, SAT200: 480000 },
   hoods: {
     sus: { 100: 36000, 150: 38000, 200: 40000 },
-    alu: { 100: 14000, 150: 17000, 200: 20000 },
   },
   pole: null,
+  // 運賃は全国「別途お見積り」（仕様一覧PDFの「輸送費 別途」と同じ）
   shipping: {
-    hokkaido: { base: 12000, perExtra: 6000 },
-    tohoku: { base: 8000, perExtra: 4000 },
-    kanto: { base: 5000, perExtra: 2500 },
-    shinetsu: { base: 7000, perExtra: 3500 },
-    hokuriku: { base: 7000, perExtra: 3500 },
-    chubu: { base: 7000, perExtra: 3500 },
-    kansai: { base: 8000, perExtra: 4000 },
-    chugoku: { base: 9000, perExtra: 4500 },
-    shikoku: { base: 9000, perExtra: 4500 },
-    kyushu: { base: 10000, perExtra: 5000 },
+    hokkaido: { base: null, perExtra: null },
+    tohoku: { base: null, perExtra: null },
+    kanto: { base: null, perExtra: null },
+    shinetsu: { base: null, perExtra: null },
+    hokuriku: { base: null, perExtra: null },
+    chubu: { base: null, perExtra: null },
+    kansai: { base: null, perExtra: null },
+    chugoku: { base: null, perExtra: null },
+    shikoku: { base: null, perExtra: null },
+    kyushu: { base: null, perExtra: null },
     okinawa: { base: null, perExtra: null },
   },
   travel: {
