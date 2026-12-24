@@ -1,0 +1,217 @@
+/* ====================================
+   LP → Web見積（/quote/）への入口
+   価格はLPに出さない（金額はカートに入れてから・見積書PDFでのみ表示）
+   色は LP の紺に統一する。見積＝紺の塗りつぶし、相談＝紺の枠線で主従を付ける。
+   例外：スクロール中に右下へ出る丸いボタンだけは、本文の中で埋もれないよう緑にする
+   ==================================== */
+:root {
+  --quote-color: var(--color-primary);
+  --quote-color-dark: var(--color-primary-dark);
+  --quote-shadow: rgba(0, 70, 127, 0.25);
+  --quote-float: #0f766e;
+  --quote-float-dark: #115e59;
+}
+
+/* ① ヘッダー（PC）：相談ボタンの左に、塗りつぶしの見積ボタン */
+.nav-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--quote-color);
+  color: var(--color-white) !important;
+  font-size: var(--text-sm);
+  font-weight: 700 !important;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px var(--quote-shadow);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.nav-quote:hover { background: var(--quote-color-dark); transform: translateY(-1px); }
+.nav-quote svg { width: 16px; height: 16px; }
+
+/* ① ヘッダー（スマホ・タブレット）：電話アイコンの左に「見積」 */
+.header__quote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  background: var(--quote-color);
+  color: var(--color-white);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.header__quote-btn:hover { background: var(--quote-color-dark); }
+@media (min-width: 1024px) { .header__quote-btn { display: none; } }
+
+/* ② ヒーロー：動画の下に、中央寄せで大きく */
+.hero__cta--below {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center !important;
+  gap: var(--space-3);
+  margin-top: 0;
+}
+@media (min-width: 640px) { .hero__cta--below { flex-direction: row; gap: var(--space-6); } }
+.hero__quote-btn {
+  gap: var(--space-2);
+  background: var(--quote-color);
+  color: var(--color-white);
+  box-shadow: 0 12px 28px var(--quote-shadow);
+}
+.hero__quote-btn:hover { background: var(--quote-color-dark); transform: translateY(-2px); }
+.hero__consult-link {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.hero__consult-link:hover { color: var(--color-primary-dark); }
+
+/* ③ 仕様表・寸法図のすぐ下：仕様の続きとして「この仕様で見積書を作成」 */
+.specs-quote {
+  display: grid;
+  gap: var(--space-4);
+  align-items: center;
+  margin-top: var(--space-8);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-gray-200);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-gray-50);
+}
+@media (min-width: 900px) { .specs-quote { grid-template-columns: 1fr auto; } }
+.specs-quote__text { font-size: var(--text-sm); line-height: 1.8; color: var(--color-gray-600); }
+.specs-quote__text strong { display: block; font-size: var(--text-lg); color: var(--color-gray-900); }
+.specs-quote__btn { white-space: nowrap; justify-content: center; }
+
+/* ⑤ 問い合わせ欄の冒頭：見積か相談かを選ぶ */
+.quote-choice {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+  text-align: left;
+}
+@media (min-width: 768px) { .quote-choice { grid-template-columns: 1fr 1fr; } }
+.quote-choice__card {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-6);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-white);
+  transition: transform var(--transition-fast), background var(--transition-fast);
+}
+.quote-choice__card:hover { transform: translateY(-2px); background: rgba(255, 255, 255, 0.14); }
+.quote-choice__card--quote { background: var(--color-white); border-color: var(--color-white); color: var(--color-gray-800); }
+.quote-choice__card--quote:hover { background: var(--color-white); box-shadow: 0 16px 32px rgba(0, 0, 0, 0.18); }
+.quote-choice__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.quote-choice__card--quote .quote-choice__icon { background: var(--quote-color); color: var(--color-white); }
+.quote-choice__title { font-size: var(--text-lg); font-weight: 700; }
+.quote-choice__desc { font-size: var(--text-sm); line-height: 1.7; opacity: 0.9; }
+.quote-choice__go { margin-top: var(--space-2); font-size: var(--text-sm); font-weight: 700; }
+.quote-choice__go::after { content: ' →'; }
+.quote-choice__card--quote .quote-choice__go { color: var(--quote-color); }
+
+/* ⑥ 特徴セクション以降で表示する入口（問い合わせ欄が見えたら隠す）
+   スマホ：画面下の帯［見積書を作る｜電話で相談］／パソコン：右下の丸いボタン［見積書を作成］ */
+.quote-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--color-gray-200);
+  box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(110%);
+  transition: transform 300ms ease;
+}
+.quote-bar.is-visible { transform: none; }
+.quote-bar a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  font-size: 14px;
+  font-weight: 700;
+}
+.quote-bar__quote { background: var(--quote-color); color: var(--color-white); }
+.quote-bar__quote:hover { background: var(--quote-color-dark); }
+.quote-bar__tel { border: 1.5px solid var(--color-primary); color: var(--color-primary); }
+@media (min-width: 768px) {
+  .quote-bar {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    display: block;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    transform: translateY(160%);
+  }
+  .quote-bar__tel { display: none !important; }
+  .quote-bar__quote {
+    height: 56px !important;
+    padding: 0 26px;
+    font-size: 15px !important;
+    background: var(--quote-float);
+    box-shadow: 0 12px 28px rgba(15, 118, 110, 0.35);
+  }
+  .quote-bar__quote:hover { background: var(--quote-float-dark); }
+}
+@media (prefers-reduced-motion: reduce) { .quote-bar { transition: none; } }
+
+/* 幅の狭いスマホではロゴとボタンが詰まるので、少しだけ小さくする */
+@media (max-width: 420px) {
+  .header__logo { font-size: var(--text-xl); }
+  .header__actions { gap: var(--space-2); }
+  .header__quote-btn { padding: 0 10px; font-size: 12px; }
+}
+
+/* スマホ：ヒーローの見積ボタンは横幅いっぱい・1行で */
+@media (max-width: 639px) {
+  .hero__quote-btn { width: 100%; padding: var(--space-4) var(--space-4); font-size: 15px; white-space: nowrap; }
+}
+
+/* PCのヘッダー：メニューが詰まらないよう、見積ボタンはアイコンなし。会社名とメニューの間、相談ボタンと電話ボタンの間に余白を確保 */
+@media (min-width: 1024px) {
+  .nav-quote { padding: 6px 14px; gap: 0; box-shadow: none; }
+  .nav-quote svg { display: none; }
+  .header__nav { margin-left: var(--space-6); }
+  .header__actions { margin-left: var(--space-4); }
+  /* 相談は紺の枠線（見積の塗りつぶしと主従を付ける） */
+  .nav-cta { background: var(--color-white); color: var(--color-primary) !important; box-shadow: inset 0 0 0 1.5px var(--color-primary); }
+  .nav-cta:hover { background: var(--color-primary); color: var(--color-white) !important; }
+}
+/* 1024〜1279px はもともと余白が無いので、メニューの文字と間隔を少し詰める */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .nav-list { gap: var(--space-3); }
+  .nav-list a { font-size: 14px; }
+  .header__logo { font-size: var(--text-xl); }
+}
+/* 1024〜1199px は電話ボタンが画面右からはみ出していた（以前からの不具合）ので、受付時間の小さな文字を省く */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .header__phone-hours { display: none; }
+}

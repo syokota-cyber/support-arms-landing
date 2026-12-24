@@ -7,6 +7,9 @@
 export const SRC = 'assets/videos/220217_IWASHIRO_SupportArm_VP_KAMPAKE.mp4';
 export const FPS = 30;
 
+// 元動画のカット点（ffmpeg の scene>0.3 で検出）。シーン素材はここで止める
+export const CUTS = [18.8, 25.1, 31.7, 37.4, 44.3, 62.3, 68.7, 74.5, 76.0, 82.1, 95.5, 101.6, 105.2, 126.7, 133.9, 140.5, 144.7, 148.9, 165.1, 170.9, 177.4, 200.9, 205.8, 226.3];
+
 // 吸引口比較カード（元動画 216.5s のフレームから左右パネルを切り出す）
 export const STILLS = {
   straight: { t: 216.5, crop: { x: 168, y: 40, w: 778, h: 800 } },

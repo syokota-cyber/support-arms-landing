@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-DE9NN4XB0P"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    // ローカル確認時は本番のGA4に計測を送らない。
+    // 再表示リンク（?t=）のトークンは、知っていれば帳票を開けるので計測には送らない
+    if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      gtag('config', 'G-DE9NN4XB0P', { page_location: location.href.replace(/([?&]t=)[^&#]*/, '$1link') });
+    }
+  </script>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- 仮価格の検証中は検索結果に出さない。正式公開時に外す -->
+  <meta name="robots" content="noindex, nofollow">
+  <title>Web見積｜サポートアーム｜岩代工業</title>
+  <meta name="description" content="サポートアームの構成・数量・配送先・取付方法を選ぶだけで、社内稟議用の見積書をその場で作成できます。そのまま注文書・請求書の発行も可能です。">
+  <link rel="icon" href="/assets/images/company/support-arm-favicon.svg" type="image/svg+xml">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles/quote.css?v=20261224a">
+</head>
+<body>
+
+  <header class="q-header">
+    <div class="q-container q-header__inner">
+      <a href="/" class="q-header__logo">
+        <span class="q-header__company">岩代工業株式会社</span>
+        <span class="q-header__product">サポートアーム</span>
+      </a>
+      <span class="q-header__title">Web見積</span>
+      <a href="tel:0337561511" class="q-header__tel">
+        <span>TEL 03-3756-1511</span>
+        <small>平日 8:30〜17:00</small>
+      </a>
+    </div>
+  </header>
+
+  <div class="q-provisional" id="provisionalBanner" hidden>
+    <div class="q-container">
+      <strong>テスト版</strong>表示中の金額は<strong>仮価格</strong>です。実際のお見積りには使用できません。
+    </div>
+  </div>
+
+  <!-- =========================== 入力画面 =========================== -->
+  <div id="builderView">
+
+    <section class="q-hero">
+      <div class="q-container q-hero__inner">
+        <div class="q-hero__text">
+          <p class="q-hero__eyebrow">SUPPORT ARM / WEB QUOTATION</p>
+          <h1 class="q-hero__title">構成を選ぶだけで、<br>稟議用の見積書をその場で。</h1>
+          <p class="q-hero__lead">取付タイプ・ノズルサイズ・フード・数量、配送先と取付方法を選んでカートに入れると、金額がすぐに分かります。発行した見積書は印刷・PDF保存して、そのまま社内稟議にお使いいただけます。稟議が通ったら、同じ画面から注文書・請求書も発行できます。</p>
+          <ul class="q-hero__badges">
+            <li><b>5</b>ステップで作成</li>
+            <li>印刷・PDF保存</li>
+            <li>国内自社製作・直接サポート</li>
+          </ul>
+        </div>
+        <figure class="q-hero__visual">
+          <img src="/assets/images/products/parts_gallary/parts_with_duct_front.webp" alt="ダクトホースを保持したサポートアーム" width="665" height="1184">
+          <figcaption>東京・大田区の自社工場で、一台ずつ製作</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <nav class="q-stepnav" aria-label="入力ステップ">
+      <ol class="q-container q-stepnav__list" id="stepNav">
+        <li><a href="#step-product" data-step="product"><span>1</span>製品</a></li>
+        <li><a href="#step-delivery" data-step="delivery"><span>2</span>配送</a></li>
+        <li><a href="#step-install" data-step="install"><span>3</span>取付</a></li>
+        <li><a href="#step-timing" data-step="timing"><span>4</span>時期</a></li>
+      </ol>
+    </nav>
+
+    <p class="q-container q-linkerror" id="linkError" role="alert" hidden></p>
+    <form class="q-container q-layout" id="quoteForm" novalidate>
+      <div class="q-steps">
+
+        <!-- STEP 1 -->
+        <section class="q-step" id="step-product" aria-labelledby="h-product">
+          <header class="q-step__head">
+            <h2 class="q-step__title" id="h-product"><span class="q-step__num">1</span>製品を選ぶ</h2>
+            <p class="q-step__sub">取付タイプ → ノズルサイズ → フード → 数量の順に選んで、カートに追加してください。</p>
+          </header>
+
+          <fieldset class="q-field">
+            <legend class="q-field__label">取付タイプ</legend>
+            <div class="q-mounts" id="mountOptions"></div>
+          </fieldset>
+
+          <fieldset class="q-field">
+            <legend class="q-field__label">ノズルサイズ</legend>
+            <div class="q-ductpick" id="diameterOptions"></div>
+            <p class="q-hint">ダクトホースは別売りです（お客様にてご準備ください）。φ300以上の大口径には対応していません。</p>
+          </fieldset>
+
+          <fieldset class="q-field">
+            <legend class="q-field__label">オプションフード</legend>
+            <div class="q-hoods" id="hoodOptions"></div>
+            <div class="q-hood-dim" id="hoodDim" aria-live="polite"></div>
+          </fieldset>
+
+          <div class="q-field" id="poleField">
+            <label class="q-check">
+              <input type="checkbox" id="poleInput">
+              <span>支柱を追加する（壁から離れた位置に設置する場合／アンカー固定）<em class="q-tag">別途お見積り</em></span>
+            </label>
+          </div>
+
+          <div class="q-adder">
+            <div class="q-adder__config">
+              <span class="q-adder__mode" id="adderMode"></span>
+              <span class="q-adder__model" id="draftModel"></span>
+              <span class="q-adder__spec" id="draftSpec"></span>
+            </div>
+            <div class="q-qty">
+              <div class="q-qty__control" role="group" aria-label="数量">
+                <button type="button" class="q-qty__btn" data-qty-step="-1" aria-label="1台減らす">−</button>
+                <input type="number" id="qtyInput" class="q-qty__input" min="1" max="99" value="1" inputmode="numeric" aria-label="数量（台）">
+                <button type="button" class="q-qty__btn" data-qty-step="1" aria-label="1台増やす">＋</button>
+                <span class="q-qty__unit">台</span>
+              </div>
+            </div>
+            <button type="button" class="q-btn q-btn--primary q-adder__btn" id="addToCartBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span id="addBtnLabel">カートに追加</span>
+            </button>
+          </div>
+
+          <div class="q-cart" aria-live="polite">
+            <h3 class="q-cart__title">カート <span id="cartCount"></span></h3>
+            <ul class="q-cart__list" id="cartList"></ul>
+            <div class="q-consult" id="cartConsult" hidden></div>
+            <p class="q-cart__empty" id="cartEmpty">まだ製品が追加されていません。上で構成を選んで「カートに追加」を押してください。<br>壁取付型と天井取付型など、複数の構成を組み合わせることもできます。</p>
+          </div>
+
+          <!-- アフターサポート（普段は1行、開くと詳細） -->
+          <details class="q-care" id="support"></details>
+        </section>
+
+        <!-- STEP 2 -->
+        <section class="q-step" id="step-delivery" aria-labelledby="h-delivery">
+          <header class="q-step__head">
+            <h2 class="q-step__title" id="h-delivery"><span class="q-step__num">2</span>納入先・配送</h2>
+            <p class="q-step__sub">都道府県から配送エリアを判定します。運賃は配送先と台数に応じて、担当者がお見積りします。</p>
+          </header>
+
+          <div class="q-delivery">
+            <div class="q-field">
+              <label class="q-field__label" for="prefectureInput">納入先（設置場所）の都道府県 <span class="q-req">必須</span></label>
+              <select id="prefectureInput" class="q-input q-input--select">
+                <option value="">選択してください</option>
+              </select>
+            </div>
+            <div class="q-zone" id="zoneCard" aria-live="polite"></div>
+          </div>
+
+          <fieldset class="q-field">
+            <legend class="q-field__label">納入方法</legend>
+            <div class="q-pills">
+              <label class="q-pill"><input type="radio" name="deliveryMethod" value="ship" checked><span>配送</span></label>
+              <label class="q-pill"><input type="radio" name="deliveryMethod" value="pickup"><span>弊社工場（東京都大田区）で引取り</span></label>
+            </div>
+          </fieldset>
+
+          <label class="q-check">
+            <input type="checkbox" id="remoteInput">
+            <span>離島・山間部など特殊地域への納入<em class="q-tag">運賃・出張費は別途お見積り</em></span>
+          </label>
+        </section>
+
+        <!-- STEP 3 -->
+        <section class="q-step" id="step-install" aria-labelledby="h-install">
+          <header class="q-step__head">
+            <h2 class="q-step__title" id="h-install"><span class="q-step__num">3</span>取付方法</h2>
+          </header>
+
+          <div class="q-choices">
+            <label class="q-choice">
+              <input type="radio" name="installMode" value="self" checked>
+              <span class="q-choice__body">
+                <svg class="q-choice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12l4 4v12H4z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg>
+                <span class="q-choice__title">お客様で取付（セルフ）</span>
+                <span class="q-choice__desc">取扱説明書に沿ってお客様・設備業者様で取り付けます。取付費はかかりません。</span>
+              </span>
+            </label>
+            <label class="q-choice">
+              <input type="radio" name="installMode" value="request">
+              <span class="q-choice__body">
+                <svg class="q-choice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
+                <span class="q-choice__title">取付工事を依頼する</span>
+                <span class="q-choice__desc">弊社が現地で取付・動作調整まで行います。出張費＋1台ごとの作業費がかかります。</span>
+              </span>
+            </label>
+          </div>
+
+          <div class="q-sub" id="installOptions" hidden>
+            <label class="q-check">
+              <input type="checkbox" id="highWorkInput">
+              <span>設置高さが3mを超える（高所作業車などが必要）<em class="q-tag">別途お見積り</em></span>
+            </label>
+            <p class="q-hint">取付工事費は、現地調査または設置場所の図面確認のうえで確定します。</p>
+          </div>
+        </section>
+
+        <!-- STEP 4 -->
+        <section class="q-step" id="step-timing" aria-labelledby="h-timing">
+          <header class="q-step__head">
+            <h2 class="q-step__title" id="h-timing"><span class="q-step__num">4</span>納品希望時期</h2>
+          </header>
+
+          <div class="q-pills">
+            <label class="q-pill"><input type="radio" name="timingKind" value="asap" checked><span>できるだけ早く</span></label>
+            <label class="q-pill"><input type="radio" name="timingKind" value="period"><span>時期を指定する</span></label>
+            <label class="q-pill"><input type="radio" name="timingKind" value="undecided"><span>未定（稟議後に相談）</span></label>
+          </div>
+
+          <div class="q-sub" id="periodField" hidden>
+            <label class="q-field__label" for="periodInput">希望時期</label>
+            <select id="periodInput" class="q-input q-input--select"></select>
+          </div>
+          <div class="q-timeline" id="timeline" aria-hidden="true"></div>
+          <p class="q-hint" id="timingHint"></p>
+        </section>
+
+      </div>
+
+      <!-- サマリー -->
+      <aside class="q-summary" id="summary" aria-labelledby="h-summary">
+        <div class="q-summary__inner">
+          <h2 class="q-summary__title" id="h-summary">お見積り金額</h2>
+          <ul class="q-summary__lines" id="summaryLines"></ul>
+          <dl class="q-summary__totals">
+            <div><dt>小計（税抜）</dt><dd id="sumSubtotal">¥0</dd></div>
+            <div><dt>消費税（10%）</dt><dd id="sumTax">¥0</dd></div>
+            <div class="q-summary__grand"><dt>合計（税込）</dt><dd id="sumTotal">¥0</dd></div>
+          </dl>
+          <p class="q-summary__price-error" id="sumPriceError" hidden>金額を取得できませんでした。通信状況をご確認のうえ、ページを再読み込みしてください。</p>
+          <p class="q-summary__pending" id="sumPending" hidden>「別途お見積り」の項目は合計に含まれていません。</p>
+          <div class="q-consult q-consult--sm" id="sumConsult" hidden></div>
+          <ul class="q-summary__errors" id="sumErrors" aria-live="polite"></ul>
+          <div class="q-summary__actions">
+            <button type="submit" class="q-btn q-btn--primary q-btn--block q-btn--2line" id="issueBtn">
+              <span>見積書を発行する</span>
+              <small>PDF保存・印刷ができます</small>
+            </button>
+            <button type="button" class="q-btn q-btn--outline q-btn--block q-btn--2line" id="orderBtn" aria-describedby="orderNote">
+              <span>注文書・請求書を発行する</span>
+              <small>ご注文の方はこちら（前払い）</small>
+            </button>
+            <p class="q-summary__order-note" id="orderNote" hidden></p>
+          </div>
+          <p class="q-summary__note">どちらも、お名前・ご連絡先のご登録後に画面へ表示し、PDF保存・印刷できます。控えをメールでお送りします。ご注文は、ご捺印いただいた注文書が弊社に届いた時点で確定します。</p>
+          <div class="q-summary__support" id="summarySupport"></div>
+        </div>
+      </aside>
+    </form>
+
+    <div class="q-mobilebar" id="mobileBar">
+      <div class="q-mobilebar__total">
+        <span>合計（税込）</span>
+        <strong id="mobileTotal">¥0</strong>
+      </div>
+      <a href="#summary" class="q-btn q-btn--primary">内容を確認</a>
+    </div>
+  </div>
+
+  <!-- 寸法図ダイアログ -->
+  <dialog class="q-dialog" id="drawingDialog" aria-labelledby="drawingTitle">
+    <div class="q-dialog__head">
+      <h2 id="drawingTitle"></h2>
+      <button type="button" class="q-dialog__close" data-close-dialog aria-label="閉じる">×</button>
+    </div>
+    <img id="drawingImg" alt="" class="q-dialog__img">
+    <div class="q-dialog__foot">
+      <a id="drawingPdf" href="#" target="_blank" rel="noopener" class="q-btn q-btn--ghost">寸法図PDFを開く</a>
+    </div>
+  </dialog>
+
+  <!-- 見積書の発行：最低限の登録（DL直前） -->
+  <dialog class="q-dialog q-issue" id="issueDialog" aria-labelledby="issueTitle">
+    <form id="issueForm" novalidate>
+      <div class="q-dialog__head">
+        <h2 id="issueTitle">見積書の発行</h2>
+        <button type="button" class="q-dialog__close" data-close-issue aria-label="閉じる">×</button>
+      </div>
+      <div class="q-issue__body">
+        <p class="q-issue__lead" id="issueLead">見積書（PDF）の発行には、以下のご登録が必要です。ご登録のメールアドレスに見積内容の控えをお送りします。</p>
+        <ol class="q-issue__flow" id="issueOrderFlow" hidden>
+          <li><strong>注文書・請求書を発行</strong>（この画面。この時点ではまだご注文は確定しません）</li>
+          <li><strong>注文書にご記入・ご捺印</strong>のうえ、FAX・メール・郵送でお送りください</li>
+          <li><strong>請求書の口座へお振込み</strong>（振込期限まで。前払い）</li>
+        </ol>
+
+        <div class="q-grid">
+          <div class="q-field">
+            <label class="q-field__label" for="company">会社名 <span class="q-req">必須</span></label>
+            <input type="text" id="company" class="q-input" data-customer="company" autocomplete="organization" placeholder="例: 株式会社〇〇製作所" maxlength="80">
+          </div>
+          <div class="q-field">
+            <label class="q-field__label" for="dept">部署名</label>
+            <input type="text" id="dept" class="q-input" data-customer="dept" placeholder="例: 生産技術部" maxlength="80">
+          </div>
+          <div class="q-field">
+            <label class="q-field__label" for="name">お名前 <span class="q-req">必須</span></label>
+            <input type="text" id="name" class="q-input" data-customer="name" autocomplete="name" placeholder="例: 山田 太郎" maxlength="40">
+          </div>
+          <div class="q-field">
+            <label class="q-field__label" for="email">メールアドレス <span class="q-req">必須</span></label>
+            <input type="email" id="email" class="q-input" data-customer="email" autocomplete="email" placeholder="例: yamada@example.co.jp" maxlength="120">
+          </div>
+          <div class="q-field">
+            <label class="q-field__label" for="tel">電話番号 <span class="q-req" id="telReq" hidden>必須</span></label>
+            <input type="tel" id="tel" class="q-input" data-customer="tel" autocomplete="tel" placeholder="例: 03-1234-5678" maxlength="20">
+          </div>
+        </div>
+
+        <!-- 注文のときだけ：注文書に印字する所在地・納入先住所 -->
+        <div class="q-issue__order-fields" id="orderFields" hidden>
+          <div class="q-field">
+            <label class="q-field__label" for="address">所在地（貴社のご住所） <span class="q-req">必須</span></label>
+            <input type="text" id="address" class="q-input" data-customer="address" autocomplete="street-address" placeholder="例: 〒000-0000 〇〇県〇〇市〇〇町1-2-3" maxlength="120">
+          </div>
+          <div class="q-field" id="deliveryAddressField">
+            <div class="q-field__label-row">
+              <label class="q-field__label" for="deliveryAddress">納入先住所 <span class="q-req">必須</span></label>
+              <button type="button" class="q-linkbtn" id="sameAddressBtn">所在地と同じ</button>
+            </div>
+            <input type="text" id="deliveryAddress" class="q-input" data-customer="deliveryAddress" placeholder="" maxlength="120">
+            <p class="q-field__hint" id="deliveryAddressHint"></p>
+          </div>
+        </div>
+
+        <fieldset class="q-field" id="jobRoleField">
+          <legend class="q-field__label">業種・職種 <span class="q-req">必須</span></legend>
+          <div class="q-pills q-pills--sm" id="jobRoleOptions"></div>
+        </fieldset>
+
+        <fieldset class="q-field" id="purposeField">
+          <legend class="q-field__label">見積書の用途 <span class="q-req">必須</span></legend>
+          <div class="q-pills q-pills--sm" id="purposeOptions"></div>
+        </fieldset>
+
+        <div class="q-field">
+          <label class="q-field__label" for="remarks" id="remarksLabel">ご要望・備考（任意・見積書に記載されます）</label>
+          <textarea id="remarks" class="q-input q-input--textarea" data-customer="remarks" rows="2" maxlength="300" placeholder="例: 溶接ブース3か所に設置予定。既存ダクトはφ150です。"></textarea>
+        </div>
+
+        <label class="q-attach" id="attachRefField">
+          <input type="checkbox" id="attachRefInput" checked>
+          <span class="q-attach__body">
+            <span class="q-attach__title">稟議用の参考資料を見積書に添付する</span>
+            <span class="q-attach__desc">選んだ製品の仕様、アフターサポート体制、海外製品との比較を、見積書の2枚目に付けます。</span>
+          </span>
+        </label>
+
+        <!-- ボット対策：人には見えない入力欄 -->
+        <div class="q-hp" aria-hidden="true">
+          <label for="website">Webサイト</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="q-issue__turnstile" id="turnstileBox"></div>
+        <ul class="q-issue__errors" id="issueErrors" aria-live="polite"></ul>
+        <p class="q-issue__privacy">個人情報はお見積もり対応以外には使用しません。ご入力内容を確認のうえ、弊社営業より直接ご連絡させていただく場合があります。ご登録内容と見積内容は、控えメールのリンクから再表示・ご注文いただけるよう、弊社のサーバーに発行から180日間保存し、その後自動で削除します。</p>
+      </div>
+      <div class="q-dialog__foot q-issue__foot">
+        <button type="button" class="q-btn q-btn--ghost" data-close-issue>戻る</button>
+        <button type="submit" class="q-btn q-btn--primary" id="issueSubmitBtn">登録して見積書を発行</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ================= 見積書・参考資料・注文書・請求書 ================= -->
+  <div id="documentView" hidden>
+    <div class="q-toolbar">
+      <div class="q-container q-toolbar__inner">
+        <button type="button" class="q-btn q-btn--ghost" id="backToEditBtn">← 内容を修正する</button>
+        <p class="q-toolbar__hint">印刷画面で「PDFに保存」を選ぶとPDFになります。</p>
+        <button type="button" class="q-btn q-btn--outline" id="docOrderBtn" hidden>注文書・請求書を発行する</button>
+        <button type="button" class="q-btn q-btn--primary" id="printBtn">印刷・PDFで保存</button>
+      </div>
+    </div>
+    <p class="q-issued" id="issuedNotice" role="status"></p>
+    <p class="q-issued q-issued--warn" id="docWarning" hidden></p>
+    <div class="q-dryrun" id="dryRunBox" hidden></div>
+    <div class="q-next" id="nextSteps" hidden></div>
+    <div class="q-docpick" id="docPick" role="group" aria-labelledby="docPickTitle">
+      <p class="q-docpick__title" id="docPickTitle">印刷する書類</p>
+      <div class="q-docpick__options" id="docPickOptions"></div>
+      <p class="q-docpick__hint">外した書類は印刷・PDFに含まれません（画面では薄く表示）。</p>
+    </div>
+    <div class="q-paper-wrap">
+      <article class="q-doc" id="quoteDoc" aria-label="見積書"></article>
+      <article class="q-doc q-doc--ref" id="refDoc" aria-label="参考資料" hidden></article>
+      <article class="q-doc q-doc--order" id="orderDoc" aria-label="注文書" hidden></article>
+      <article class="q-doc q-doc--invoice" id="invoiceDoc" aria-label="請求書" hidden></article>
+    </div>
+  </div>
+
+  <footer class="q-footer">
+    <div class="q-container">
+      <p>岩代工業株式会社　〒146-0093 東京都大田区矢口2丁目6番7号　TEL 03-3756-1511</p>
+      <p><a href="/">サポートアーム トップへ戻る</a></p>
+    </div>
+  </footer>
+
+  <!-- Cloudflare Turnstile（ボット判定）。描画は登録ダイアログを開いたときに app.js から行う -->
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  <script type="module" src="/scripts/quote/app.js?v=20261224a"></script>
+</body>
+</html>
